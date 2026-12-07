@@ -1,0 +1,2441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="AnchorTS decouples multimodal time-series forecasting into a protected numeric anchor and a counterfactually calibrated text track.">
+<title>AnchorTS — Selective Text-Series Fusion</title>
+<link rel="stylesheet" href="assets/leaflet.css">
+<script src="assets/leaflet.js"></script>
+<style>
+:root {
+  color-scheme: light;
+  --canvas: #fcfbf7;
+  --surface: #f5f1e8;
+  --surface-2: #ece6d8;
+  --ink: #1a1d24;
+  --ink-2: #4a4e5a;
+  --muted: #6e727f;
+  --line: #e4decb;
+  --line-strong: #cfc7b2;
+  --crimson: #a6344e;
+  --crimson-soft: #f9edf0;
+  --crimson-border: #e5bdc7;
+  --blue: #245885;
+  --blue-soft: #edf3f8;
+  --emerald: #2e6f5e;
+  --emerald-soft: #ebf4f1;
+  --amber: #b45309;
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  --mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --wrap: 1180px;
+}
+
+.t-num {
+  color: var(--blue);
+  font-weight: 600;
+}
+.t-event {
+  color: var(--crimson);
+  font-weight: 600;
+}
+.t-safe {
+  color: var(--emerald);
+  font-weight: 600;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 400 16px/1.66 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+h1, h2, h3, p, figure, dl, dd, pre { margin: 0; }
+h1, h2, h3 { color: var(--ink); font-weight: 650; letter-spacing: -0.028em; line-height: 1.16; text-wrap: balance; }
+p { color: var(--ink-2); }
+a { color: inherit; text-decoration: none; }
+img { max-width: 100%; height: auto; display: block; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+output, .num, td, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.wrap {
+  width: min(var(--wrap), calc(100% - 56px));
+  margin-inline: auto;
+}
+
+/* Top Navigation */
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: rgba(252, 251, 247, 0.92);
+  backdrop-filter: saturate(150%) blur(12px);
+  -webkit-backdrop-filter: saturate(150%) blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.nav-inner {
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 1.08rem;
+  letter-spacing: -0.03em;
+}
+.brand-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--ink);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.brand-tag {
+  font: 500 0.72rem/1 var(--mono);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 6px;
+  letter-spacing: 0;
+}
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.nav-links a {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--ink-2);
+  padding: 6px 11px;
+  border-radius: var(--r-sm);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.nav-links a:hover { background: var(--surface); color: var(--ink); }
+.nav-links a[aria-current="location"] {
+  background: var(--surface-2);
+  color: var(--ink);
+  font-weight: 600;
+}
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 2px;
+  gap: 2px;
+}
+.lang-switch button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 4px;
+}
+.lang-switch button[aria-pressed="true"] {
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.08);
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 15px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--canvas);
+  color: var(--ink);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+.btn.primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+.btn.primary:hover:not(:disabled) {
+  background: #1e293b;
+  border-color: #1e293b;
+}
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-sm { padding: 6px 11px; font-size: 0.79rem; font-weight: 550; }
+
+/* Hero + Film Header */
+.hero-band {
+  background-image: radial-gradient(#d8d0be 0.85px, transparent 0.85px);
+  background-size: 18px 18px;
+  border-bottom: 1px solid var(--line);
+  padding: clamp(44px, 6vw, 76px) 0 clamp(40px, 5vw, 64px);
+}
+.hero-grid {
+  display: grid;
+  grid-template-columns: 0.78fr 1.22fr;
+  gap: clamp(32px, 4.5vw, 56px);
+  align-items: center;
+}
+.venue-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+.venue-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 1.5px;
+  background: var(--crimson);
+  flex: none;
+}
+.hero-copy h1 {
+  font-size: clamp(2.35rem, 4.4vw, 3.45rem);
+  font-weight: 750;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+.hero-sub {
+  display: block;
+  margin-top: 10px;
+  font-size: clamp(1.15rem, 2vw, 1.48rem);
+  font-weight: 550;
+  letter-spacing: -0.02em;
+  color: var(--ink-2);
+  line-height: 1.32;
+}
+.hero-lead {
+  margin-top: 16px;
+  max-width: 58ch;
+  font-size: 0.98rem;
+  line-height: 1.68;
+  color: var(--ink-2);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 22px;
+}
+.actions .btn {
+  padding: 8px 12px;
+  font-size: 0.83rem;
+}
+.stat-ledger {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  gap: 14px;
+}
+.stat-ledger > div {
+  padding-right: 10px;
+  border-right: 1px solid var(--line);
+}
+.stat-ledger > div:last-child { border-right: 0; padding-right: 0; }
+.stat-ledger dd {
+  font: 700 1.28rem/1.15 var(--mono);
+  letter-spacing: -0.04em;
+  color: var(--ink);
+}
+.stat-ledger > div:nth-child(2) dd { color: var(--crimson); }
+.stat-ledger dt {
+  margin-top: 5px;
+  font-size: 0.75rem;
+  line-height: 1.38;
+  color: var(--muted);
+}
+
+/* Video Instrument Frame */
+.film-card {
+  background: var(--canvas);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: 0 12px 32px -12px rgba(17, 24, 39, 0.12);
+}
+.film-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.film-bar .mono { font-size: 0.74rem; color: var(--muted); font-weight: 500; }
+.film-card video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  display: block;
+  background: #f3f4f6;
+}
+.film-caption {
+  padding: 10px 14px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  background: var(--canvas);
+}
+
+/* Sections */
+main section {
+  padding: clamp(48px, 6vw, 72px) 0;
+  border-bottom: 1px solid var(--line);
+}
+main section:last-of-type { border-bottom: 0; }
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 28px;
+  margin-bottom: 24px;
+}
+.section-head h2 {
+  font-size: clamp(1.55rem, 2.6vw, 2.05rem);
+  letter-spacing: -0.03em;
+}
+.section-head p {
+  margin-top: 6px;
+  max-width: 66ch;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+/* Live GPU Workbench */
+.workbench {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--canvas);
+  overflow: hidden;
+}
+.wb-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 13px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.wb-window-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.wb-window-picker label {
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.wb-window-picker select, .bench-top select {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--canvas);
+  color: var(--ink);
+  padding: 6px 10px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  max-width: 100%;
+}
+.engine-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+#live-engine {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+#live-engine::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--emerald);
+}
+.wb-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 0.9fr;
+}
+.wb-plot-pane {
+  padding: 20px 22px;
+  border-right: 1px solid var(--line);
+  min-width: 0;
+}
+.wb-editor-pane {
+  padding: 20px 22px;
+  background: #f8f5ec;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+}
+.chart-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.comparator { margin: 0; padding: 0; border: 0; min-width: 0; }
+.comparator legend { display: none; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.compare-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-size: 0.76rem;
+  font-weight: 550;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+.compare-pill input {
+  margin: 0;
+  width: 13px;
+  height: 13px;
+  accent-color: var(--model);
+}
+.compare-pill:has(input:checked) {
+  background: var(--canvas);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.compare-pill:has([data-model="anchor"]:checked) {
+  background: var(--crimson-soft);
+  border-color: var(--crimson-border);
+  color: var(--crimson);
+  font-weight: 650;
+}
+.model-swatch {
+  width: 12px;
+  height: 2.5px;
+  background: var(--model);
+  border-radius: 1px;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.legend span::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  vertical-align: middle;
+  border-top: 2.5px solid var(--c);
+  margin-right: 5px;
+}
+.chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--canvas);
+}
+.chart text { font: 500 12.5px var(--mono); fill: var(--muted); }
+.chart path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 0.18s ease;
+}
+.chart [hidden], #band-legend[hidden] { display: none; }
+
+.sandbox-results {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  margin-top: 14px;
+}
+.sandbox-results > div {
+  padding: 11px 14px;
+  border-right: 1px solid var(--line);
+}
+.sandbox-results > div:last-child { border-right: 0; }
+.sandbox-results span {
+  display: block;
+  font-size: 0.73rem;
+  font-weight: 550;
+  color: var(--muted);
+}
+.sandbox-results output {
+  display: block;
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: var(--ink);
+  margin-top: 3px;
+  letter-spacing: -0.03em;
+}
+#gate-value, #anchor-crps { color: var(--crimson); }
+.gate-rail {
+  display: block;
+  width: 100%;
+  height: 4px;
+  background: var(--line);
+  border-radius: 2px;
+  margin-top: 6px;
+  overflow: hidden;
+}
+.gate-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--crimson);
+  border-radius: 2px;
+  transition: width 0.22s ease;
+}
+.diagnosis {
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border-left: 3px solid var(--crimson);
+  font-size: 0.81rem;
+  color: var(--ink-2);
+  min-height: 38px;
+}
+
+.editor-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.editor-head label {
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+.small { font-size: 0.75rem; color: var(--muted); }
+#case-source { font-family: var(--mono); font-size: 0.71rem; line-height: 1.45; }
+#bulletin {
+  width: 100%;
+  min-height: 168px;
+  resize: vertical;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--canvas);
+  color: var(--ink);
+  font: 400 0.83rem/1.62 var(--mono);
+}
+#bulletin:focus {
+  outline: none;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(36, 88, 133, 0.12);
+}
+.perturb-label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.wb-run-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.wb-run-row .btn.primary { width: 100%; padding: 10px 18px; }
+
+/* GIS Station Inspector */
+.map-shell {
+  display: grid;
+  grid-template-columns: 1.32fr 0.88fr;
+  gap: 22px;
+  align-items: stretch;
+}
+.map-canvas {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  min-height: 430px;
+  background: #e3ecf4;
+}
+#gis-map {
+  width: 100%;
+  height: 100%;
+  min-height: 430px;
+  z-index: 1;
+  background: #e3ecf4;
+}
+.hub-card {
+  background: var(--canvas);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+}
+.hub-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  margin-bottom: 14px;
+}
+.hub-tabs button {
+  flex: 1 1 auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 600 0.76rem/1.2 var(--mono);
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+}
+.hub-tabs button[aria-pressed="true"] {
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.08);
+}
+.hub-badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--crimson);
+  background: var(--crimson-soft);
+  border: 1px solid var(--crimson-border);
+  padding: 3px 9px;
+  border-radius: 4px;
+  margin-bottom: 8px;
+}
+.hub-card h3 { font-size: 1.35rem; margin-bottom: 8px; }
+.hub-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.hub-meta span { display: block; font-size: 0.72rem; color: var(--muted); }
+.hub-meta strong { display: block; margin-top: 2px; font: 600 0.82rem var(--mono); color: var(--ink); }
+
+.protocol-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  margin-top: 18px;
+}
+.protocol-strip > div {
+  padding: 14px 18px;
+  border-right: 1px solid var(--line);
+}
+.protocol-strip > div:last-child { border-right: 0; }
+.protocol-strip strong { display: block; font-size: 0.86rem; color: var(--ink); margin-bottom: 4px; }
+.protocol-strip p { font-size: 0.82rem; line-height: 1.55; color: var(--muted); }
+
+/* Architecture Figures & Interactive Signal Flow */
+.fig {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--canvas);
+  overflow: hidden;
+}
+.fig button {
+  width: 100%;
+  border: 0;
+  background: var(--canvas);
+  padding: clamp(12px, 2vw, 22px);
+  display: block;
+}
+.fig button:hover { background: #fcfcfd; }
+.fig img { margin-inline: auto; }
+.fig figcaption {
+  padding: 11px 18px;
+  font-size: 0.81rem;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.walkthrough {
+  margin-top: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--canvas);
+  overflow: hidden;
+}
+.wk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.wk-head h3 { font-size: 0.96rem; font-weight: 650; }
+.wk-tabs { gap: 6px; }
+.wk-tabs button {
+  border: 1px solid var(--line-strong);
+  background: var(--canvas);
+  color: var(--ink-2);
+  padding: 5px 11px;
+  border-radius: var(--r-sm);
+  font-size: 0.79rem;
+  font-weight: 600;
+}
+.wk-tabs button[aria-selected="true"] {
+  background: var(--crimson-soft);
+  border-color: var(--crimson-border);
+  color: var(--crimson);
+}
+.wk-canvas { overflow-x: auto; padding: 14px 18px 6px; }
+.wk-svg { display: block; width: 100%; min-width: 620px; height: auto; }
+.wk-svg g { transition: opacity 0.22s ease; }
+.wk-svg g.dimmed { opacity: 0.22; }
+.wk-svg rect { fill: var(--surface); stroke: var(--track); stroke-width: 1.5; }
+.wk-svg text { font: 600 12.5px var(--sans); fill: var(--ink); }
+.wk-svg .formula { font: 500 11px var(--mono); }
+.wk-valve circle, .wk-baffle { fill: none; stroke: var(--track); stroke-width: 1.4; }
+.wk-baffle { transition: transform 0.3s ease; }
+.active .wk-baffle { transform: rotate(65deg); }
+.wk-svg .flow-base, .wk-svg .flow-pulse, .wk-svg .sg-wall { fill: none; stroke: var(--track); stroke-width: 1.6; }
+.wk-svg .flow-pulse { opacity: 0; stroke-width: 2.8; }
+.wk-svg .active .flow-pulse { opacity: 1; animation: dashFlow 1s linear infinite; }
+@keyframes dashFlow { to { stroke-dashoffset: -40; } }
+.wk-note {
+  padding: 11px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+
+/* Benchmarks TabList & Table */
+.bench-card {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--canvas);
+  overflow: hidden;
+}
+.tabs {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: 0 14px;
+  gap: 6px;
+}
+.tabs button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 12px 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--crimson); }
+.tab-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--iw, 0px);
+  height: 2.5px;
+  transform: translateX(var(--ix, 0px));
+  background: var(--crimson);
+  transition: transform 0.24s ease, width 0.24s ease;
+  pointer-events: none;
+}
+.bench-body { padding: 14px 18px 18px; }
+.bench-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.bench-top label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.8rem;
+  text-align: left;
+}
+th, td {
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+thead th {
+  background: var(--surface);
+  color: var(--ink-2);
+}
+thead button {
+  padding: 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: inherit;
+}
+tbody th { font-weight: 550; font-family: var(--sans); }
+tbody tr:last-child > * { border-bottom: 0; }
+tbody tr:hover { background: #fafbfc; }
+.ours { background: var(--crimson-soft); }
+.ours:hover { background: #fbe8ee; }
+.ours th, .ours td { color: var(--crimson); font-weight: 650; }
+.bar-cell { min-width: 105px; }
+.bar-track {
+  display: block;
+  width: 100%;
+  height: 4px;
+  background: var(--surface-2);
+  margin-top: 4px;
+  border-radius: 2px;
+}
+.bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  border-radius: 2px;
+}
+.ours .bar-fill { background: var(--crimson); }
+.bar-fill.negative { background: var(--emerald); }
+.table-note { margin-top: 10px; }
+.paired {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-top: 22px;
+}
+
+/* Reproduction & Citation */
+.repro {
+  display: grid;
+  grid-template-columns: 1.08fr 0.92fr;
+  gap: 22px;
+}
+.code-card {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--canvas);
+  padding: 20px 22px;
+  min-width: 0;
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.code-head h3 { font-size: 1.05rem; }
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 0.8rem/1.62 var(--mono);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 13px 15px;
+  color: var(--ink);
+}
+pre + p { margin-top: 10px; }
+p + pre { margin-top: 10px; }
+
+footer {
+  padding: 28px 0 40px;
+  border-top: 1px solid var(--line);
+  font-size: 0.82rem;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Lightbox Dialog */
+dialog {
+  width: min(96vw, 1440px);
+  max-width: none;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  padding: 16px;
+  background: var(--canvas);
+  color: var(--ink);
+}
+dialog::backdrop { background: rgba(17, 24, 39, 0.65); }
+.light-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.light-img { max-height: 82vh; object-fit: contain; margin-inline: auto; }
+
+/* Responsive */
+@media (max-width: 980px) {
+  .hero-grid, .wb-grid, .map-shell, .paired, .repro { grid-template-columns: 1fr; }
+  .wb-plot-pane { border-right: 0; border-bottom: 1px solid var(--line); }
+  .protocol-strip { grid-template-columns: 1fr; }
+  .protocol-strip > div { border-right: 0; border-bottom: 1px solid var(--line); }
+  .protocol-strip > div:last-child { border-bottom: 0; }
+}
+@media (max-width: 720px) {
+  .wrap { width: calc(100% - 32px); }
+  .brand-tag { display: none; }
+  .nav-inner { flex-wrap: wrap; padding: 8px 0; }
+  .nav-links { order: 3; width: 100%; margin-left: 0; overflow-x: auto; padding-bottom: 4px; }
+  .stat-ledger, .sandbox-results { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .stat-ledger > div:nth-child(even), .sandbox-results > div:nth-child(even) { border-right: 0; }
+  .sandbox-results > div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .wk-svg g, .tab-indicator, .wk-baffle, .chart path, .gate-fill { transition: none; }
+  .wk-svg .active .flow-pulse { animation: none; }
+}
+/* Progressive Q&A Ladder */
+.qa-ladder { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 24px; }
+.qa-item { background: #ffffff; border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+.qa-item[open] { border-color: var(--line-strong); background: #fffefb; }
+.qa-item summary { cursor: pointer; list-style: none; display: flex; gap: 12px; align-items: baseline; font-weight: 650; font-size: .96rem; color: var(--ink); line-height: 1.45; }
+.qa-item summary::-webkit-details-marker { display: none; }
+.qa-num { font-family: var(--mono); font-size: .78rem; font-weight: 700; color: var(--crimson); background: #f9edf0; padding: 2px 8px; border-radius: 999px; flex: none; }
+.qa-body { margin: 12px 0 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: .9rem; line-height: 1.72; color: var(--ink-2); }
+@media (max-width: 820px) { .qa-ladder { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body id="top">
+<header class="nav">
+  <nav class="wrap nav-inner" aria-label="Main navigation">
+    <a class="brand" href="#top">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2 11.5L5.5 8.5L8.5 10L14 4" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8.5" cy="10" r="1.8" fill="#e05277"/></svg>
+      </span>
+      <span>AnchorTS</span>
+      <span class="brand-tag">IJCAI 2027</span>
+    </a>
+    <div class="nav-links">
+      <a href="#video">Film</a>
+      <a href="#demo">Workbench</a>
+      <a href="#world-map">Stations</a>
+      <a href="#method">Architecture</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#reproduce">Reproduce</a>
+    </div>
+    <div class="lang-switch" role="group" aria-label="Language">
+      <button type="button" data-lang="en" aria-pressed="true">EN</button>
+      <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+    </div>
+  </nav>
+</header>
+
+<div class="hero-band">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <div class="venue-line">
+        <span class="venue-dot" aria-hidden="true"></span>
+        <span>IJCAI 2027 Anonymous Submission · Multimodal Time-Series Forecasting</span>
+      </div>
+      <h1>
+        AnchorTS
+        <span class="hero-sub">Asymmetric Modality Decoupling: Separating Routine Dynamics from Rare Events</span>
+      </h1>
+      <p class="hero-lead">Most hours follow <span class="t-num">steady sensor rhythms</span>; weather bulletins matter only when <span class="t-event">a front or shock is coming</span>. AnchorTS keeps <span class="t-num">routine forecasting locked to a pure numeric track</span> (<i>g</i> = 0), opens <span class="t-event">a phase-aware text gate</span> only for genuine shifts, and <span class="t-safe">shuts out noisy or mismatched prose</span>.</p>
+      <div class="actions">
+        <a class="btn primary" href="#demo">Launch Live GPU Workbench</a>
+        <a class="btn" id="paper" href="paper.pdf" target="_blank" rel="noopener">Paper PDF</a>
+        <a class="btn" href="#benchmarks">Benchmarks</a>
+        <a class="btn" href="#reproduce">Code &amp; Citation</a>
+      </div>
+    </div>
+
+    <div class="film-card" id="video">
+      <div class="film-bar">
+        <span>14-Minute Research Walkthrough</span>
+        <span class="mono">1080p · 14:34</span>
+      </div>
+      <video id="research-video" controls playsinline preload="none" poster="assets/video_poster.png" src="assets/anchorts-walkthrough.mp4"></video>
+      <p class="film-caption">How symmetric text fusion hurts routine accuracy, why decoupling works, and how AnchorTS behaves on real Chicago O'Hare weather windows.</p>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <section id="demo">
+    <header class="section-head">
+      <div>
+        <h2>Live GPU Forecasting Workbench</h2>
+        <p>Pick one of 10 real 2024 Chicago O'Hare weather windows, edit the National Weather Service bulletin, and run live <span class="t-safe">PyTorch + local BGE-M3 inference</span> on our GPU.</p>
+      </div>
+    </header>
+
+    <div class="workbench">
+      <div class="wb-topbar">
+        <div class="wb-window-picker">
+          <label for="case-select">Data window</label>
+          <select id="case-select" disabled></select>
+        </div>
+        <div class="engine-pill">
+          <strong id="live-engine">Live GPU · PyTorch + BGE-M3</strong>
+          <output id="latency" aria-live="polite" class="small"></output>
+        </div>
+      </div>
+
+      <div class="wb-grid">
+        <div class="wb-plot-pane">
+          <div class="chart-toolbar">
+            <fieldset class="comparator">
+              <legend>Compare forecasts</legend>
+              <div class="choices">
+                <label class="compare-pill" style="--model:#111827"><input type="checkbox" data-model="truth" checked><span class="model-swatch" aria-hidden="true"></span><span>Ground Truth</span></label>
+                <label class="compare-pill" style="--model:#b4294f"><input type="checkbox" data-model="anchor" checked><span class="model-swatch" aria-hidden="true"></span><span>AnchorTS (Ours)</span></label>
+                <label class="compare-pill" style="--model:#245885"><input type="checkbox" data-model="numeric" checked><span class="model-swatch" aria-hidden="true"></span><span>Pure Numeric</span></label>
+                <label class="compare-pill" style="--model:#b45309"><input type="checkbox" data-model="naive" checked><span class="model-swatch" aria-hidden="true"></span><span>Naive Fusion</span></label>
+                <label class="compare-pill" style="--model:#6d597a"><input type="checkbox" data-model="gmu"><span class="model-swatch" aria-hidden="true"></span><span>GMU</span></label>
+                <label class="compare-pill" style="--model:#475569"><input type="checkbox" data-model="cross"><span class="model-swatch" aria-hidden="true"></span><span>CrossAttn</span></label>
+              </div>
+            </fieldset>
+            <div class="legend" aria-label="Series legend">
+              <span style="--c:#111827">Historical observations</span>
+              <span id="band-legend" style="--c:#eab3c2">AnchorTS q10–q90</span>
+            </div>
+          </div>
+
+          <svg class="chart" viewBox="0 0 800 300" role="img" aria-label="Historical observations and live forecasts">
+            <rect x="62" y="32" width="698" height="235" fill="#fcfbf7"/>
+            <rect id="forecast-region" y="32" height="235" fill="#f5f1e8"/>
+            <g id="chart-grid"></g>
+            <path id="interval" style="fill:#a6344e;fill-opacity:.13;stroke:none"/>
+            <path id="history" stroke="#1a1d24" style="stroke-width:2.4"/>
+            <path id="truth" stroke="#1a1d24" stroke-dasharray="5 5" style="stroke-width:2.2"/>
+            <path id="numeric" stroke="#245885" style="stroke-width:2.3"/>
+            <path id="naive" stroke="#b45309" stroke-dasharray="4 4" style="stroke-width:2.4"/>
+            <path id="gmu" stroke="#6d597a" stroke-dasharray="7 4" style="stroke-width:2"/>
+            <path id="cross" stroke="#475569" stroke-dasharray="2 5" style="stroke-width:2"/>
+            <path id="anchor" stroke="#a6344e" style="stroke-width:3.4"/>
+          </svg>
+
+          <div class="sandbox-results" aria-live="polite">
+            <div>
+              <span>Gate g</span>
+              <output id="gate-value">—</output>
+              <span class="gate-rail" aria-hidden="true"><span class="gate-fill" id="gate-bar"></span></span>
+            </div>
+            <div>
+              <span>AnchorTS CRPS</span>
+              <output id="anchor-crps">—</output>
+            </div>
+            <div>
+              <span>Naive Fusion CRPS</span>
+              <output id="naive-crps">—</output>
+            </div>
+            <div>
+              <span>Model latency</span>
+              <output id="latency-result">—</output>
+            </div>
+          </div>
+
+          <p id="scenario-note" class="diagnosis" aria-live="polite"></p>
+        </div>
+
+        <div class="wb-editor-pane">
+          <div>
+            <div class="editor-head">
+              <label for="bulletin">Event bulletin</label>
+              <span id="case-source" class="small"></span>
+            </div>
+            <textarea id="bulletin" maxlength="8192" rows="7" spellcheck="false"></textarea>
+          </div>
+
+          <div>
+            <span class="perturb-label">One-click bulletin perturbations</span>
+            <div class="choices" aria-label="Text perturbations">
+              <button class="btn btn-sm" type="button" data-perturb="wrong">Inject Contradiction / Wrong City</button>
+              <button class="btn btn-sm" type="button" data-perturb="shock">Inject Wind &amp; Cold Shock</button>
+              <button class="btn btn-sm" type="button" data-perturb="noise">Inject Routine Calm</button>
+              <button class="btn btn-sm" type="button" data-perturb="mask">Mask Numbers ([NUM])</button>
+              <button class="btn btn-sm" type="button" data-perturb="reset">Reset Original</button>
+            </div>
+          </div>
+
+          <div>
+            <output id="draft-status" class="small" aria-live="polite" style="display:block;min-height:18px;margin-bottom:6px"></output>
+            <div class="wb-run-row">
+              <button id="run-forecast" type="button" disabled class="btn primary">Run Forecast</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="story-qa" style="background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg,18px);padding:36px 32px;margin:40px 0">
+    <div>
+      <div class="section-head">
+        <h2>Six questions to understand AnchorTS from scratch</h2>
+        <p>Start from everyday intuition and walk step by step to the core mechanism — no heavy math required.</p>
+      </div>
+      <div class="qa-ladder">
+        <details class="qa-item" open>
+          <summary><span class="qa-num">Q1</span><span>If runway sensors are already accurate, why bother reading text at all?</span></summary>
+          <p class="qa-body">Because sensors can only measure what has already happened at the runway. On 90% of calm days, yesterday's rhythm predicts the next 6 hours effortlessly. But when a cold front or squall line is still 100 km away, meteorologists write a warning hours before the local thermometer or anemometer feels a thing.</p>
+        </details>
+        <details class="qa-item" open>
+          <summary><span class="qa-num">Q2</span><span>If text is so helpful, why does adding it often make routine forecasts worse?</span></summary>
+          <p class="qa-body">Because most days are boring, yet meteorologists still publish long daily updates. Existing multimodal models force the network to blend text into every single hour equally. That daily chatter acts like static noise, diluting the clean numeric rhythm by up to <span class="t-event">+6.9% to +10.2%</span> on routine days.</p>
+        </details>
+        <details class="qa-item">
+          <summary><span class="qa-num">Q3</span><span>What happens if a bulletin is delayed, off-topic, or sent from the wrong city?</span></summary>
+          <p class="qa-body">Unconditional fusion trusts text blindly. Feed a sunny San Francisco or Honolulu report into a Chicago winter window and a naive model immediately swerves off-course (shifting by nearly 7°F in our live GPU demo above). In real deployments, asynchronous feeds are inevitable.</p>
+        </details>
+        <details class="qa-item">
+          <summary><span class="qa-num">Q4</span><span>How does AnchorTS stay steady on calm days, react to storms, and ignore wrong text?</span></summary>
+          <p class="qa-body">Through <span class="t-num">asymmetric decoupling</span>. A protected numeric track always computes a clean text-free forecast (<span class="t-num">g = 0</span>). A lightweight <span class="t-event">phase-aware gate</span> checks whether the text, time of day, and current sensor state actually agree before opening. During training, we deliberately feed shuffled wrong bulletins and teach the text branch to retract its shift behind a <span class="t-safe">stop-gradient wall</span> so bad text never corrupts the numeric backbone.</p>
+        </details>
+        <details class="qa-item">
+          <summary><span class="qa-num">Q5</span><span>How do you prove the model understands meaning rather than cheating by reading numbers?</span></summary>
+          <p class="qa-body">We forbid regex number extraction, encode raw prose with a local open-source encoder (BGE-M3), and run a strict <span class="t-safe">[NUM] masking stress test</span> where every digit in the bulletin is wiped out. AnchorTS still preserves its advantage — proving it reads genuine meteorological semantics, not copied digits.</p>
+        </details>
+        <details class="qa-item">
+          <summary><span class="qa-num">Q6</span><span>Beyond airport weather, does this work in hospitals, finance, or city traffic?</span></summary>
+          <p class="qa-body">Yes. Any domain where <span class="t-num">continuous sensors govern routine inertia</span> while <span class="t-event">sparse text announces turning points</span> shares the exact same asymmetry — from hospital monitors + doctor notes to market curves + central-bank headlines. Across all 9 domains of Time-MMD, AnchorTS cuts mismatch drift by <span class="t-safe">89.3%–92.4%</span>.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section id="world-map">
+    <header class="section-head">
+      <div>
+        <h2>Grounded in Real Aviation Weather</h2>
+        <p>Standard event benchmarks use two-to-four-word tags. We built FreeTextEventBench by pairing <span class="t-num">hourly runway sensor series</span> with <span class="t-event">5,118 unparsed weather discussions</span> across four U.S. hubs.</p>
+      </div>
+    </header>
+
+    <div class="map-shell">
+      <div class="map-canvas">
+        <div id="gis-map"></div>
+      </div>
+      <aside class="hub-card" id="hub-detail" aria-live="polite">
+        <div>
+          <div class="hub-tabs" role="group" aria-label="Airport hubs">
+            <button type="button" data-hub="ord" aria-pressed="true">ORD</button>
+            <button type="button" data-hub="sfo" aria-pressed="false">SFO</button>
+            <button type="button" data-hub="den" aria-pressed="false">DEN</button>
+            <button type="button" data-hub="jfk" aria-pressed="false">JFK</button>
+            <button type="button" data-hub="hkg" aria-pressed="false">HKG</button>
+          </div>
+          <span class="hub-badge" id="hub-badge">Regime 1 · Cold-Front Surge</span>
+          <h3 id="hub-title">Chicago O'Hare (ORD)</h3>
+          <p id="hub-desc" style="font-size:.91rem;line-height:1.65">Cold fronts rolling off Lake Michigan can raise runway winds by 20+ knots within hours. Before surface sensors register the shift, meteorologist warnings allow AnchorTS to open its gate early.</p>
+        </div>
+        <div class="hub-meta">
+          <div><span>Coordinates</span><strong id="hub-coord">41.97°N, 87.90°W</strong></div>
+          <div><span>Data Source</span><strong id="hub-src">NOAA ASOS + NWS LOT</strong></div>
+          <div><span>Evaluation Role</span><strong id="hub-tasks">Wind &amp; Temperature</strong></div>
+          <div><span>Causality Lead</span><strong>&gt; 30 min prior</strong></div>
+        </div>
+        <a class="btn primary" href="#demo" style="width:100%">Test ORD Windows in Live Workbench</a>
+      </aside>
+    </div>
+
+    <div class="protocol-strip">
+      <div>
+        <strong>36 h Lookback → 6 h Horizon</strong>
+        <p>Hourly ASOS wind speed and temperature readings form the <span class="t-num">self-sufficient numeric baseline</span>.</p>
+      </div>
+      <div>
+        <strong>Strict Publication-Time Causality</strong>
+        <p>Every discussion is published <span class="t-safe">at least 30 minutes before the forecast origin</span>, separated by 24-hour split buffers.</p>
+      </div>
+      <div>
+        <strong>Zero Paid APIs · Zero Number Regex</strong>
+        <p>Raw prose is encoded locally with <span class="t-safe">BAAI/bge-m3 and train-only 128-d PCA</span> without extracting numeric tokens.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="method">
+    <header class="section-head">
+      <div>
+        <h2>How Asymmetric Modality Decoupling Works</h2>
+        <p>AnchorFuse plugs into any numeric backbone with only +56.5K parameters: it keeps <span class="t-num">an exact text-free forecast at g = 0</span>, modulates latents through <span class="t-event">a phase-aware Bi-FiLM gate</span>, and trains against shuffled decoys with <span class="t-safe">zero reverse gradient into the backbone</span>.</p>
+      </div>
+    </header>
+
+    <figure class="fig">
+      <button type="button" data-zoom aria-label="Zoom Figure 1">
+        <img src="assets/fig1_arch.png" alt="AnchorTS architecture with numeric fallback, gated text modulation, and a detached alignment branch">
+      </button>
+      <figcaption>Figure 1. AnchorTS and the drop-in AnchorFuse interface. Select the diagram to inspect at full resolution.</figcaption>
+    </figure>
+
+    <div class="walkthrough">
+      <div class="wk-head">
+        <h3>Signal-Flow Inspector</h3>
+        <div class="choices wk-tabs" role="tablist" aria-label="Architecture steps">
+          <button id="wk-tab-1" role="tab" type="button" data-step="1" aria-controls="wk-panel" aria-selected="true">1. Protected Numeric Anchor</button>
+          <button id="wk-tab-2" role="tab" type="button" data-step="2" aria-controls="wk-panel" aria-selected="false">2. Phase-Aware Gated Bi-FiLM</button>
+          <button id="wk-tab-3" role="tab" type="button" data-step="3" aria-controls="wk-panel" aria-selected="false">3. Stop-Gradient Alignment</button>
+        </div>
+      </div>
+      <div id="wk-panel" role="tabpanel" aria-labelledby="wk-tab-1">
+        <div class="wk-canvas">
+          <svg viewBox="0 0 880 252" class="wk-svg" role="img" aria-label="Interactive architecture walkthrough">
+            <g id="wk-step-1" style="--track:#245885">
+              <defs><marker id="arrow-1" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 8 4 0 8z" fill="#245885"/></marker></defs>
+              <path class="flow-base" d="M 185 46 H 232" marker-end="url(#arrow-1)"/><path class="flow-pulse" d="M 185 46 H 232" stroke-dasharray="6 14"/>
+              <path class="flow-base" d="M 380 46 H 429" marker-end="url(#arrow-1)"/><path class="flow-pulse" d="M 380 46 H 429" stroke-dasharray="6 14"/>
+              <path class="flow-base" d="M 542 46 H 604" marker-end="url(#arrow-1)"/><path class="flow-pulse" d="M 542 46 H 604" stroke-dasharray="6 14"/>
+              <rect x="15" y="24" width="170" height="44" rx="6"/><text x="100" y="51" text-anchor="middle">Series X + Clock P</text>
+              <rect x="232" y="24" width="148" height="44" rx="6"/><text x="306" y="51" text-anchor="middle">Backbone</text>
+              <rect x="429" y="24" width="113" height="44" rx="6"/><text x="485.5" y="51" text-anchor="middle">h_base</text>
+              <rect x="604" y="24" width="237" height="44" rx="6"/><text x="722.5" y="51" text-anchor="middle">Fallback Q₉⁽⁰⁾ · g = 0</text>
+            </g>
+            <g id="wk-step-2" style="--track:#b4294f">
+              <defs><marker id="arrow-2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 8 4 0 8z" fill="#b4294f"/></marker></defs>
+              <path class="flow-base" d="M 182 126 H 202" marker-end="url(#arrow-2)"/><path class="flow-pulse" d="M 182 126 H 202" stroke-dasharray="6 14"/>
+              <path class="flow-base" d="M 334 126 H 354" marker-end="url(#arrow-2)"/><path class="flow-pulse" d="M 334 126 H 354" stroke-dasharray="6 14"/>
+              <path class="flow-base" d="M 442 126 H 462" marker-end="url(#arrow-2)"/><path class="flow-pulse" d="M 442 126 H 462" stroke-dasharray="6 14"/>
+              <path class="flow-base" d="M 579 126 H 600" marker-end="url(#arrow-2)"/><path class="flow-pulse" d="M 579 126 H 600" stroke-dasharray="6 14"/>
+              <path class="flow-base" d="M 689 126 H 711" marker-end="url(#arrow-2)"/><path class="flow-pulse" d="M 689 126 H 711" stroke-dasharray="6 14"/>
+              <rect x="15" y="104" width="167" height="44" rx="6"/><text x="98.5" y="131" text-anchor="middle">Event E + P + h_base</text>
+              <rect x="202" y="104" width="132" height="44" rx="6"/><text x="268" y="131" text-anchor="middle">5-way interaction</text>
+              <rect x="354" y="104" width="88" height="44" rx="6"/><text x="392" y="131" text-anchor="middle">Gate g</text>
+              <g class="wk-valve" transform="translate(428 124)" aria-hidden="true"><circle r="6"/><path class="wk-baffle" d="M0 -4v8"/></g>
+              <rect x="462" y="104" width="117" height="44" rx="6"/><text x="520.5" y="131" text-anchor="middle">Bi-FiLM (γ, β)</text>
+              <rect x="600" y="104" width="89" height="44" rx="6"/><text x="644.5" y="131" text-anchor="middle">h_out</text>
+              <rect x="711" y="104" width="130" height="44" rx="6"/><text x="776" y="131" text-anchor="middle">Monotone Q₉</text>
+            </g>
+            <g id="wk-step-3" style="--track:#1d7257">
+              <defs><marker id="arrow-3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 8 4 0 8z" fill="#1d7257"/></marker></defs>
+              <path class="flow-base" d="M 178 206 H 217" marker-end="url(#arrow-3)"/><path class="flow-pulse" d="M 178 206 H 217" stroke-dasharray="6 14"/>
+              <path class="flow-base" d="M 360 206 H 550" marker-end="url(#arrow-3)"/><path class="flow-base" d="M550 214 H360" marker-end="url(#arrow-3)"/><path class="flow-pulse" d="M 360 206 H 550" stroke-dasharray="6 14"/>
+              <rect x="15" y="184" width="163" height="44" rx="6"/><text x="96.5" y="211" text-anchor="middle">Shuffled decoy Ẽ</text>
+              <rect x="217" y="184" width="143" height="44" rx="6"/><text x="288.5" y="200" text-anchor="middle">Decoy latent</text>
+              <rect x="550" y="184" width="151" height="44" rx="6"/><text x="625.5" y="200" text-anchor="middle">Detached anchor</text>
+              <path d="M550 224 H462" class="flow-base" stroke-dasharray="5 5"/><path d="M550 224 H462" class="flow-pulse" stroke-dasharray="6 14"/>
+              <path d="M452 214 V236" class="sg-wall"/><text x="449" y="248" text-anchor="middle">stop-grad (sg)</text>
+              <text x="722" y="211">0.0 reverse gradient</text>
+              <text x="625.5" y="219" text-anchor="middle" class="formula">LN_out(sg(h_base))</text>
+              <text x="288.5" y="219" text-anchor="middle" class="formula">h̃_out^det</text>
+            </g>
+          </svg>
+        </div>
+        <p id="wk-explanation" class="wk-note" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="benchmarks">
+    <header class="section-head">
+      <div>
+        <h2>Three-Seed Zero-Leakage Benchmarks</h2>
+        <p>Tested across 8 airport free-text tasks, 7 structured event series, and 9 cross-industry domains against seven multimodal baselines. AnchorTS eliminates <span class="t-num">routine temperature dilution</span>, captures <span class="t-event">wind and event shifts</span>, and cuts <span class="t-safe">mismatch and lag drift by 59%–92.4%</span>.</p>
+      </div>
+    </header>
+
+    <div class="bench-card">
+      <div class="tabs" role="tablist" aria-label="Benchmark">
+        <button type="button" role="tab" id="tab-free" aria-controls="bench-panel" data-tab="free" aria-selected="true">FreeTextEventBench (8 Airport Tasks)</button>
+        <button type="button" role="tab" id="tab-event" aria-controls="bench-panel" data-tab="event" aria-selected="false" tabindex="-1">EventTSF-7 (Structured)</button>
+        <button type="button" role="tab" id="tab-mmd" aria-controls="bench-panel" data-tab="mmd" aria-selected="false" tabindex="-1">Time-MMD (9 Domains)</button>
+        <button type="button" role="tab" id="tab-held" aria-controls="bench-panel" data-tab="held" aria-selected="false" tabindex="-1">Unseen Lag &amp; Cross-Station</button>
+      </div>
+      <div class="bench-body" id="bench-panel" role="tabpanel" aria-labelledby="tab-free" tabindex="0">
+        <div class="bench-top">
+          <label id="backbone-label">Backbone <select id="backbone" aria-label="Backbone"></select></label>
+          <span id="bench-source" class="small mono"></span>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable benchmark scores">
+          <table id="results"><caption class="sr">Benchmark scores</caption></table>
+        </div>
+        <p id="bench-note" class="small table-note"></p>
+      </div>
+    </div>
+
+    <div class="paired">
+      <figure class="fig">
+        <button type="button" data-zoom aria-label="Zoom Figure 2">
+          <img loading="lazy" src="assets/fig2_universality.png" alt="AnchorFuse evaluation across numeric backbones and conditions">
+        </button>
+        <figcaption>Figure 2. Plug-in universality across four backbone families.</figcaption>
+      </figure>
+      <figure class="fig">
+        <button type="button" data-zoom aria-label="Zoom Figure 4">
+          <img loading="lazy" src="assets/fig4_mechanistic.png" alt="Mechanistic evaluation of alignment, trajectory steering, and gate attenuation">
+        </button>
+        <figcaption>Figure 4. Linear probing, causal surge steering, and smooth gate retraction.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="reproduce">
+    <header class="section-head">
+      <div>
+        <h2>Open-Source Release &amp; One-Command Reproduction</h2>
+        <p>Everything runs locally on a single consumer GPU (&lt; 390 MB VRAM, 0.055–0.229 ms/window) with <span class="t-safe">zero paid LLM APIs</span>.</p>
+      </div>
+    </header>
+
+    <div class="repro">
+      <article class="code-card">
+        <div class="code-head">
+          <h3>Quick reproduction</h3>
+          <button class="btn btn-sm" type="button" data-copy="cli">Copy CLI</button>
+        </div>
+        <pre id="cli">conda env create -f environment.yml && conda activate anchorts
+pytest scripts/test_invariants.py
+bash scripts/reproduce.sh</pre>
+        <p class="small">Verifies exact <i>g</i> = 0 fallback invariance and zero reverse backbone gradient before launching 3-seed benchmarks.</p>
+        <pre id="release-tree">anchorts/      Drop-in AnchorFuse &amp; AnchorTS PyTorch modules
+live_server/   FastAPI + PyTorch + local BGE-M3 GPU service
+docs/          Interactive project website &amp; workbench
+assets/        Figures, video preview/poster &amp; GIS GeoJSON
+DATA_CARD.md   FreeTextEventBench causality protocol</pre>
+      </article>
+
+      <article id="citation" class="code-card">
+        <div class="code-head">
+          <h3>Citation</h3>
+          <button class="btn btn-sm" type="button" data-copy="bib">Copy BibTeX</button>
+        </div>
+        <pre id="bib">@unpublished{anonymous2027anchorts,
+  title  = {AnchorTS: Selective Text-Series Fusion
+            for Multimodal Time-Series Forecasting},
+  author = {Anonymous},
+  year   = {2027},
+  note   = {Anonymous IJCAI 2027 submission}
+}</pre>
+      </article>
+    </div>
+    <div id="copy-status" class="sr" role="status"></div>
+  </section>
+
+  <footer>
+    <span>AnchorTS · Asymmetric Modality Decoupling</span>
+    <span>Anonymous IJCAI 2027 Submission</span>
+  </footer>
+</main>
+
+<dialog id="lightbox" aria-labelledby="light-caption">
+  <div class="light-head">
+    <strong id="light-caption"></strong>
+    <button type="button" class="btn btn-sm" id="light-close" autofocus><span id="close-text">Close</span> <span aria-hidden="true">×</span></button>
+  </div>
+  <img class="light-img" id="light-image" alt="">
+</dialog>
+
+<script>
+"use strict";
+const translations = {
+  "Workbench": "实时实验台",
+  "Film": "讲解短片",
+  "Stations": "真实机场",
+  "Architecture": "模型架构",
+  "Benchmarks": "基准评测",
+  "Reproduce": "开源复现",
+  "IJCAI 2027 Anonymous Submission · Multimodal Time-Series Forecasting": "IJCAI 2027 匿名双盲投稿 · 多模态时间序列预测",
+  "opens": "打开",
+  "), opens": "），打开",
+  "Asymmetric Modality Decoupling: Separating Routine Dynamics from Rare Events": "平时看数字就够准，为什么加了文字反而容易跑偏？",
+  "Most hours follow ": "绝大多数时候，天气、车流或心率都有",
+  "steady sensor rhythms": "很稳的自身规律",
+  "; weather bulletins matter only when ": "，气象公报其实只在",
+  "a front or shock is coming": "冷锋来袭或突然变天时",
+  ". AnchorTS keeps ": "才真正帮得上忙。那怎么既不错过关键预警，又不被日常废话带偏？AnchorTS 把两件事彻底分开管：平时稳守",
+  "routine forecasting locked to a pure numeric track": "纯数值基本盘",
+  " (": "（",
+  "), opens ": "），真要变天时才打开",
+  "a phase-aware text gate": "懂事的文字安全门",
+  " only for genuine shifts, and ": "，遇到废话或传错城市的公报则",
+  "shuts out noisy or mismatched prose": "直接关门拦截",
+  ".": "。",
+  "Launch Live GPU Workbench": "进入实时 GPU 实验台",
+  "Paper PDF": "论文 PDF",
+  "Code & Citation": "代码与引用",
+  "Lower CRPS vs. diffusion EventTSF": "较扩散模型 EventTSF 降低 CRPS",
+  "Routine Temp-4 vs. +6.9% peer avg.": "常规气温误差变化（对比基线均值 +6.9%）",
+  "Max mismatch drift reduction": "错配文本下最高漂移降幅",
+  "Plug-in params · zero paid APIs": "轻量即插即用参数 · 零付费 API",
+  "14-Minute Research Walkthrough": "14 分钟科研讲解短片",
+  "How symmetric text fusion hurts routine accuracy, why decoupling works, and how AnchorTS behaves on real Chicago O'Hare weather windows.": "用真实算例讲清：为什么盲目拼接文本会拖累常规预测、非对称解耦怎样守住数值底线，以及芝加哥机场真实冷锋与错配公报下的门控表现。",
+  "Live GPU Forecasting Workbench": "把芝加哥的预警换成夏威夷晴天，模型会上当吗？",
+  "Pick one of 10 real 2024 Chicago O'Hare weather windows, edit the National Weather Service bulletin, and run live ": "亲自试试看！挑一段 2024 年芝加哥机场的真实天气，随便改写气象员的预警文字，后台真实 GPU 会在几十毫秒内算给你看：",
+  "PyTorch + local BGE-M3 inference": "普通模型怎么瞬间跑偏，AnchorTS 怎么稳如磐石",
+  " on our GPU.": "。",
+  "Data window": "机场数据窗口",
+  "Live GPU · PyTorch + BGE-M3": "实时 GPU · PyTorch + BGE-M3",
+  "Compare forecasts": "对比预测曲线",
+  "Ground Truth": "观测真值",
+  "AnchorTS (Ours)": "AnchorTS（本文）",
+  "Pure Numeric": "纯数值主轨",
+  "Naive Fusion": "直接拼接融合",
+  "GMU": "GMU",
+  "CrossAttn": "交叉注意力",
+  "Historical observations": "历史传感器读数",
+  "AnchorTS q10–q90": "AnchorTS 10–90% 预测区间",
+  "Historical observations and live forecasts": "历史观测与实时预测曲线",
+  "Gate g": "门控开度 g",
+  "AnchorTS CRPS": "AnchorTS 误差 (CRPS)",
+  "Naive Fusion CRPS": "直接融合误差 (CRPS)",
+  "Model latency": "GPU 推理耗时",
+  "Event bulletin": "气象事件公报原文",
+  "One-click bulletin perturbations": "一键注入文本扰动",
+  "Inject Contradiction / Wrong City": "注入异地矛盾公报",
+  "Inject Wind & Cold Shock": "注入强冷锋大风预警",
+  "Inject Routine Calm": "注入晴稳例行公报",
+  "Mask Numbers ([NUM])": "屏蔽全部数字 ([NUM])",
+  "Reset Original": "恢复原始公报",
+  "Run Forecast": "运行实时预测",
+  "Six questions to understand AnchorTS from scratch": "六个问题，由浅入深看懂 AnchorTS 到底解决什么",
+  "Start from everyday intuition and walk step by step to the core mechanism — no heavy math required.": "不用看复杂公式，顺着这六个连环问题，像聊天一样从直觉一路看到核心机制。",
+  "If runway sensors are already accurate, why bother reading text at all?": "平时传感器自己就测得很准，为什么还要费劲去读文字？",
+  "Because sensors can only measure what has already happened at the runway. On 90% of calm days, yesterday's rhythm predicts the next 6 hours effortlessly. But when a cold front or squall line is still 100 km away, meteorologists write a warning hours before the local thermometer or anemometer feels a thing.": "因为传感器只能测到“已经发生”的变化。一年里 90% 的平淡日子，靠昨天的规律就能把未来 6 小时预测得很准；但当冷锋或暴风还在几百公里外逼近时，气象员提前几小时写下的预警文字，比跑道温度计早一步看见变天。",
+  "If text is so helpful, why does adding it often make routine forecasts worse?": "既然文字这么有用，为什么直接加进去，平时反而越测越差？",
+  "Because most days are boring, yet meteorologists still publish long daily updates. Existing multimodal models force the network to blend text into every single hour equally. That daily chatter acts like static noise, diluting the clean numeric rhythm by up to ": "因为绝大多数日子都很平淡，但气象员每天照样会写很长的例行公报。传统多模态模型不分青红皂白，把每个小时的文字和数字硬揉在一起，结果这些日常套话就像杂音一样，把原本很准的数值规律拖累了 ",
+  " on routine days.": "。",
+  "What happens if a bulletin is delayed, off-topic, or sent from the wrong city?": "如果公报发晚了、全是废话，甚至传错了别的城市的天气，会怎样？",
+  "Unconditional fusion trusts text blindly. Feed a sunny San Francisco or Honolulu report into a Chicago winter window and a naive model immediately swerves off-course (shifting by nearly 7°F in our live GPU demo above). In real deployments, asynchronous feeds are inevitable.": "普通融合模型会傻傻照单全收。就像你在上面实时 GPU 实验台里看到的：把夏威夷大晴天喂给正在降温的芝加哥，普通模型瞬间跑偏近 7°F。而在真实世界里，新闻延迟、错配根本躲不掉。",
+  "How does AnchorTS stay steady on calm days, react to storms, and ignore wrong text?": "AnchorTS 怎么做到“平时不乱听、变天能救命、传错自动关门”？",
+  "Through ": "靠的是",
+  "asymmetric decoupling": "非对称解耦",
+  ". A protected numeric track always computes a clean text-free forecast (": "：先把一条纯数值主轨单独保护起来，随时能算出干净的基准预测（",
+  "). A lightweight ": "）；再用一扇轻量的",
+  "phase-aware gate": "懂事的文字安全门",
+  " checks whether the text, time of day, and current sensor state actually agree before opening. During training, we deliberately feed shuffled wrong bulletins and teach the text branch to retract its shift behind a ": "，看时间、传感器和文字对得上才开门；训练时还故意喂进打乱的假公报，并在主轨前架起",
+  "stop-gradient wall": "梯度防火墙",
+  " so bad text never corrupts the numeric backbone.": "，让烂文字永远污染不了数值底盘。",
+  "How do you prove the model understands meaning rather than cheating by reading numbers?": "怎么证明模型是真的看懂了语义，而不是在“抠文字里的数字”走捷径？",
+  "We forbid regex number extraction, encode raw prose with a local open-source encoder (BGE-M3), and run a strict ": "我们严禁任何正则抠数字，直接用本地开源编码器（BGE-M3）读原始长文，还专门做了严苛的 ",
+  "[NUM] masking stress test": "屏蔽全部数字 ([NUM]) 压力测试",
+  " where every digit in the bulletin is wiped out. AnchorTS still preserves its advantage — proving it reads genuine meteorological semantics, not copied digits.": "——把公报里所有数字全抹掉，AnchorTS 依然稳稳保持优势，证明它真的读懂了“冷锋、阵风、降温”的物理语义。",
+  "Beyond airport weather, does this work in hospitals, finance, or city traffic?": "除了机场天气，放到医院、金融和城市交通里还管用吗？",
+  "Yes. Any domain where ": "完全管用！只要一个领域符合“",
+  "continuous sensors govern routine inertia": "平时靠连续数字走规律",
+  " while ": "、",
+  "sparse text announces turning points": "关键转折靠稀疏文字报信",
+  " shares the exact same asymmetry — from hospital monitors + doctor notes to market curves + central-bank headlines. Across all 9 domains of Time-MMD, AnchorTS cuts mismatch drift by ": "”，底层结构就一模一样——比如医院监护曲线 + 医生病历、金融行情 + 央行快讯。在涵盖 9 大领域的 Time-MMD 基准上，AnchorTS 把错配漂移砍掉了 ",
+  "Grounded in Real Aviation Weather": "为什么拿真实机场来“考”模型？",
+  "Standard event benchmarks use two-to-four-word tags. We built FreeTextEventBench by pairing ": "以前的测试题大多只给两三个词的简单标签，太理想化了。我们干脆拿 2024 年美国四大机场真实的",
+  "hourly runway sensor series": "跑道风速与气温记录",
+  " with ": "，配对气象员手写的 ",
+  "5,118 unparsed weather discussions": "5,118 份真实长文预警",
+  " across four U.S. hubs.": "，看看模型在真实世界里到底靠不靠谱。",
+  "Coordinates": "地理坐标",
+  "Data Source": "数据源",
+  "Evaluation Role": "检验场景",
+  "Causality Lead": "发布提前量",
+  "> 30 min prior": "提前 > 30 分钟发布",
+  "Test ORD Windows in Live Workbench": "在上方实时实验台中实测",
+  "36 h Lookback → 6 h Horizon": "36 小时历史回看 → 6 小时未来预测",
+  "Hourly ASOS wind speed and temperature readings form the ": "逐小时 ASOS 跑道风速与气温实测序列构成",
+  "self-sufficient numeric baseline": "自给自足的纯数值预测主轨",
+  "Strict Publication-Time Causality": "严格按发布时间对齐（零未来泄漏）",
+  "Every discussion is published ": "每份配对公报均在",
+  "at least 30 minutes before the forecast origin": "预测起点至少 30 分钟前发布",
+  ", separated by 24-hour split buffers.": "，并在训练、验证与测试切分间留出 24 小时隔离带。",
+  "Zero Paid APIs · Zero Number Regex": "零付费 API · 不抠文本数字捷径",
+  "Raw prose is encoded locally with ": "原始长文直接由本地 ",
+  "BAAI/bge-m3 and train-only 128-d PCA": "BAAI/bge-m3 与仅训练集拟合的 128 维 PCA",
+  " without extracting numeric tokens.": " 编码，不用正则抠取数字。",
+  "How Asymmetric Modality Decoupling Works": "我们是怎么让模型“平时不乱听、变天能救命”的？",
+  "AnchorFuse plugs into any numeric backbone with only +56.5K parameters: it keeps ": "AnchorFuse 仅用 5.65 万参数即可挂入任意数值骨干：在 ",
+  "an exact text-free forecast at g = 0": "g = 0 时完整保留纯数值预测",
+  ", modulates latents through ": "，通过",
+  "a phase-aware Bi-FiLM gate": "相位感知 Bi-FiLM 门控",
+  ", and trains against shuffled decoys with ": "按需注入突发信号，并以",
+  "zero reverse gradient into the backbone": "主干零反向梯度在潜空间拦截错配文本",
+  "Figure 1. AnchorTS and the drop-in AnchorFuse interface. Select the diagram to inspect at full resolution.": "图 1. AnchorTS 与即插即用 AnchorFuse 接口架构（点击可放大查看高清原图）。",
+  "Signal-Flow Inspector": "三条信号支路拆解",
+  "1. Protected Numeric Anchor": "1. 受保护纯数值主锚",
+  "2. Phase-Aware Gated Bi-FiLM": "2. 相位感知门控 Bi-FiLM",
+  "3. Stop-Gradient Alignment": "3. 梯度截断反事实对齐",
+  "Series X + Clock P": "历史时序 X + 相位 P",
+  "Backbone": "数值骨干网络",
+  "Fallback Q₉⁽⁰⁾ · g = 0": "纯数值回退 Q₉⁽⁰⁾ · g = 0",
+  "Event E + P + h_base": "事件 E + P + h_base",
+  "5-way interaction": "五路双线性交互",
+  "Bi-FiLM (γ, β)": "Bi-FiLM（γ, β）",
+  "Monotone Q₉": "严格单调分位数 Q₉",
+  "Shuffled decoy Ẽ": "错配打乱公报 Ẽ",
+  "Decoy latent": "错配潜表示",
+  "Detached anchor": "截断梯度的数值锚",
+  "stop-grad (sg)": "梯度阻断 (sg)",
+  "0.0 reverse gradient": "主干反向梯度 = 0.0",
+  "Three-Seed Zero-Leakage Benchmarks": "三随机种子零泄漏基准评测",
+  "Tested across 8 airport free-text tasks, 7 structured event series, and 9 cross-industry domains against seven multimodal baselines. AnchorTS eliminates ": "在 8 项机场长文任务、7 项结构化事件序列与 9 大跨行业领域上对决七种多模态基线：AnchorTS 彻底消除了",
+  "routine temperature dilution": "常规气温时段的信号稀释",
+  ", captures ": "，敏锐捕捉",
+  "wind and event shifts": "大风与突发跃迁",
+  ", and cuts ": "，并将",
+  "mismatch and lag drift by 59%–92.4%": "文本错配与延迟漂移压低 59%–92.4%",
+  "FreeTextEventBench (8 Airport Tasks)": "FreeTextEventBench（8 项机场长文任务）",
+  "EventTSF-7 (Structured)": "EventTSF-7（7 项结构化事件）",
+  "Time-MMD (9 Domains)": "Time-MMD（9 大跨行业领域）",
+  "Unseen Lag & Cross-Station": "未见时间延迟与跨站错配",
+  "Figure 2. Plug-in universality across four backbone families.": "图 2. 在四类异构数值骨干上的即插即用普适增益。",
+  "Figure 4. Linear probing, causal surge steering, and smooth gate retraction.": "图 4. 线性探针解耦验证、零输入因果轨迹操纵与门控平滑回缩。",
+  "Open-Source Release & One-Command Reproduction": "开源代码与一键复现",
+  "Everything runs locally on a single consumer GPU (< 390 MB VRAM, 0.055–0.229 ms/window) with ": "全套代码、单元测试与数据集流水线均可在单张消费级显卡上本地运行（显存 < 390 MB，单窗推理 0.055–0.229 毫秒），",
+  "zero paid LLM APIs": "全程零付费大模型 API 调用",
+  "Quick reproduction": "一键复现命令",
+  "Copy CLI": "复制命令",
+  "Verifies exact ": "在启动三种子基准复现前，自动核验精确 ",
+  " fallback invariance and zero reverse backbone gradient before launching 3-seed benchmarks.": " 无文本回退等价性与主干零反向梯度不变量。",
+  "Citation": "论文引用",
+  "Copy BibTeX": "复制 BibTeX",
+  "AnchorTS · Asymmetric Modality Decoupling": "AnchorTS · 非对称时序解耦框架",
+  "Anonymous IJCAI 2027 Submission": "IJCAI 2027 匿名双盲投稿",
+  "Close": "关闭",
+  "Method": "方法",
+  "CrossAttn (TimeCMA-style)": "CrossAttn（TimeCMA 风格）",
+  "Unconditional FiLM": "无条件 FiLM",
+  "CALF-style Align": "CALF 风格对齐",
+  "Modality Dropout (p = 0.5)": "模态丢弃（p = 0.5）",
+  "EventTSF (Zero-Leak)": "EventTSF（零泄漏）",
+  "AnchorTS (Fallback g = 0)": "AnchorTS（回退 g = 0）",
+  "EventTSF (frozen)": "EventTSF（冻结）",
+  "Chronos-2 (zero-shot)": "Chronos-2（零样本）",
+  "TimesFM-2.5 (zero-shot)": "TimesFM-2.5（零样本）",
+  "AnchorTS / AnchorFuse": "AnchorTS / AnchorFuse（本文）",
+  "Lag +6 h": "延迟 +6 小时",
+  "Lag +12 h": "延迟 +12 小时",
+  "Cross-Station": "跨站公报互换",
+  "Overall CRPS ↓": "总体 CRPS ↓",
+  "Temp-4 Δ% ↓": "常规气温 Temp-4 Δ% ↓",
+  "Mis100 CRPS ↓": "100% 错配 CRPS ↓",
+  "Mismatch drift ↓": "错配漂移 ↓",
+  "Wind-4 CRPS ↓": "风速四任务 CRPS ↓",
+  "Real-World CRPS ↓": "真实场景 CRPS ↓",
+  "Clean MSE ↓": "正常文本 MSE ↓",
+  "Mis100 MSE ↓": "100% 错配 MSE ↓",
+  "Domain drift ↓": "逐领域平均漂移 ↓",
+  "Unseen regime": "未见扰动情景",
+  "Naive CRPS ↓": "直接融合 CRPS ↓",
+  "AnchorFuse CRPS ↓": "AnchorFuse CRPS ↓",
+  "Drift reduction ↑": "漂移降幅 ↑",
+  "Paired p-value": "配对检验 p 值",
+  "Table 2 · three-seed mean ± SE": "表 2 · 三种子均值 ± 标准误",
+  "Table 1 · three-seed mean CRPS": "表 1 · 三种子平均 CRPS",
+  "Table 4 · nine domains × three seeds": "表 4 · 9 个领域 × 3 个种子",
+  "Table 5 · 24 paired runs": "表 5 · 24 组配对实验",
+  "Temp-4 is relative to the selected pure numeric backbone. Drift is Mis100 minus Clean. Bars show matched models. Frozen external methods appear as numeric references.": "Temp-4 相对同骨干纯数值基线计算；漂移等于 Mis100 减 Clean。条形展示同骨干方法对比，冻结外部模型列为参考。",
+  "AnchorTS cuts drift 57% versus the six-baseline multimodal average. Temp-4 applies only to FreeTextEventBench.": "相较六种多模态融合基线均值，AnchorTS 将错配漂移降低 57%。",
+  "Domain drift is the average absolute difference between Mis100 and Clean MSE per domain. Table 4 has no Modality Dropout results.": "逐领域漂移为各领域 |Mis100 − Clean| MSE 的均值；TimeMixer 上较 Naive 降低 89.3%（三种子域均值口径降低 92.4%）。",
+  "At +6 h, the paper reports CRPS differences of −0.0048 (DLinear) and −0.0065 (HybridTimeMixer) in place of relative drift reduction.": "在 +6 小时延迟下，表内报告相对 Naive Fusion 的 CRPS 净降幅：DLinear 为 −0.0048，HybridTimeMixer 为 −0.0065。",
+  "Historical sensors and clock phase form the primary numeric anchor. When g = 0, predictions come purely from this protected track without any text interference.": "历史传感器读数与时钟相位共同构建主数值锚点；当门控 g = 0 时，预测完全由这条受保护的数值主轨独立给出，不受任何文本干扰。",
+  "A weather bulletin matters differently at noon versus midnight. Five-way interactions between text, clock phase, and current numeric state open gate g and modulate the trajectory only when a real shift is underway.": "同一份天气公报在正午和午夜的意义截然不同。事件文本、昼夜相位与当前数值状态经五路交互决定门控开度 g，仅在真实突变发生时对轨迹做有界修正。",
+  "During training, we pair each series with a shuffled decoy bulletin from another window and pull the decoy state back to the numeric anchor. A stop-gradient barrier blocks all reverse gradients from leaking into the numeric backbone.": "训练时将每段时序与另一窗口的打乱公报配对，迫使错配潜状态退回数值锚点；同时用停止梯度屏障（stop-grad）完全阻断反向梯度，防止错配噪声污染数值主干。",
+  "Wind": "风速",
+  "Temperature": "气温",
+  "Forecast origin": "预测起点",
+  "Bulletin issued": "公报发布",
+  "Source bulletin": "档案编号",
+  "History": "历史观测",
+  "Forecast": "未来预测",
+  "Live GPU": "实时 GPU",
+  "Live CPU": "实时 CPU",
+  "AnchorTS shift": "AnchorTS 位移",
+  "Naive shift": "直接融合位移",
+  "vs.": "对比",
+  "Running live forecast…": "正在运行实时 GPU 推理…",
+  "Loading cases…": "正在加载真实机场案例…",
+  "Run Forecast to generate predictions for this window.": "点击“运行实时预测”生成当前窗口预测。",
+  "Edits pending. Run Forecast to update the curves.": "公报文本已修改，点击“运行实时预测”刷新曲线。",
+  "Live inference unavailable. Please try again.": "实时推理服务暂不可达，请稍后重试。",
+  "Copied": "已复制",
+  "Copied CLI": "已复制命令",
+  "Copied BibTeX": "已复制 BibTeX",
+  "Select text to copy": "请手动选中复制",
+  "Clipboard access unavailable. Select the text to copy manually.": "剪贴板受限，请手动选中文本复制。",
+  "Main navigation": "主导航",
+  "Language": "语言切换",
+  "Paper results at a glance": "核心实验指标速览",
+  "Series legend": "曲线图例",
+  "Text perturbations": "文本扰动预设",
+  "Airport hubs": "机场站点切换",
+  "Architecture steps": "架构支路切换",
+  "Interactive architecture walkthrough": "交互式架构信号流示意图",
+  "Benchmark": "评测基准切换",
+  "Benchmark scores": "基准评测得分表",
+  "Scrollable benchmark scores": "可横向滚动的基准得分表",
+  "Zoom Figure 1": "放大查看图 1",
+  "Zoom Figure 2": "放大查看图 2",
+  "Zoom Figure 4": "放大查看图 4",
+  "AnchorTS architecture with numeric fallback, gated text modulation, and a detached alignment branch": "AnchorTS 非对称时序解耦架构图",
+  "AnchorFuse evaluation across numeric backbones and conditions": "AnchorFuse 跨四类数值骨干泛化评估图",
+  "Mechanistic evaluation of alignment, trajectory steering, and gate attenuation": "线性探针、因果轨迹引导与门控回退机理验证图"
+};
+
+let lang = "en";
+const t = text => lang === "zh" ? (translations[text] ?? text) : text;
+const byId = id => document.getElementById(id);
+
+let cases = [];
+const caseSelect = byId("case-select");
+const editor = byId("bulletin");
+const motion = matchMedia("(prefers-reduced-motion: reduce)");
+const runButton = byId("run-forecast");
+let activeScenario = "shock";
+let forecastData = null, requestVersion = 0, controller, status = "Loading cases…";
+let submittedText = null, chartScale = null, gridKey = "";
+const currentCase = () => cases.find(c => c.id === activeScenario);
+const mean = values => values.reduce((a, b) => a + b, 0) / values.length;
+const originals = new Map();
+let completed = false;
+
+function labelCases() {
+  for (const option of caseSelect.options) {
+    const c = cases.find(item => item.id === option.value);
+    if (!c) continue;
+    option.textContent = (lang === "zh" ? c.label_zh : c.label) + " · ORD " +
+      t(c.task.endsWith("wind") ? "Wind" : "Temperature") + " · " +
+      c.origin.slice(0, 16).replace("T", " ") + " UTC";
+  }
+}
+
+function forecastSummary(c, r) {
+  const baseline = originals.get(c.id);
+  if (!completed || !baseline || !r) return t(status);
+  const engine = r.device === "cuda" ? t("Live GPU") : t("Live CPU");
+  if (submittedText === c.bulletin) {
+    const gain = ((r.crps_by_model.naive - r.crps_by_model.anchorts) / r.crps_by_model.naive * 100);
+    const dir = gain >= 0 ? "−" + gain.toFixed(1) + "%" : "+" + Math.abs(gain).toFixed(1) + "%";
+    return engine + " (" + r.latency_ms.toFixed(1) + " ms) · " + t("Gate g") + " = " +
+      r.gate_mean.toFixed(3) + " · CRPS: AnchorTS " + r.crps_by_model.anchorts.toFixed(3) + " " + c.unit +
+      " " + t("vs.") + " Naive " + r.crps_by_model.naive.toFixed(3) + " " + c.unit + " (" + dir + ")";
+  }
+  const difference = r.gate_mean - baseline.gate_mean;
+  const sign = difference < 0 ? "−" : "+";
+  const shift = key => mean(r[key].map((current, i) => Math.abs(current - baseline[key][i])));
+  return engine + " (" + r.latency_ms.toFixed(1) + " ms) · " + t("Gate g") + ": " +
+    baseline.gate_mean.toFixed(3) + " → " + r.gate_mean.toFixed(3) + " (" + sign + Math.abs(difference).toFixed(3) + ") · " +
+    t("AnchorTS shift") + ": " + shift("anchorts").toFixed(2) + " " + c.unit + " " + t("vs.") + " " +
+    t("Naive shift") + ": " + shift("naive").toFixed(2) + " " + c.unit;
+}
+
+function renderStatus() {
+  const c = currentCase();
+  byId("scenario-note").textContent = c ? forecastSummary(c, forecastData) : t(status);
+  byId("draft-status").textContent = c && editor.value !== (submittedText ?? c.bulletin)
+    ? t("Edits pending. Run Forecast to update the curves.")
+    : "";
+}
+
+const controls = [...document.querySelectorAll("[data-model]")];
+const modelVisible = id => controls.find(item => item.dataset.model === id).checked;
+
+function renderDemo() {
+  const c = currentCase(), r = forecastData;
+  renderStatus();
+  byId("latency").value = r ? r.latency_ms.toFixed(1) + " ms" : "";
+  byId("latency-result").value = r ? r.latency_ms.toFixed(1) + " ms" : "—";
+  byId("gate-value").value = r ? r.gate_mean.toFixed(3) : "—";
+  byId("gate-bar").style.width = r ? Math.min(100, Math.max(0, r.gate_mean * 100)).toFixed(1) + "%" : "0%";
+  byId("anchor-crps").value = r ? r.crps_by_model.anchorts.toFixed(3) + " " + c.unit : "—";
+  byId("naive-crps").value = r ? r.crps_by_model.naive.toFixed(3) + " " + c.unit : "—";
+  if (!c) return;
+  document.body.dataset.scenario = activeScenario;
+  document.body.dataset.demoGate = (r?.gate_mean ?? 0) > 0.25 ? "open" : "closed";
+  byId("case-source").textContent = t("Forecast origin") + ": " + c.origin.slice(0, 16).replace("T", " ") + " UTC  ·  " +
+    t("Bulletin issued") + ": " + c.issue.slice(0, 16).replace("T", " ") + " UTC  ·  " + c.source_file;
+
+  const lower = r?.anchorts_q10 ?? [], upper = r?.anchorts_q90 ?? [];
+  const forecasts = { truth: c.truth };
+  if (r) Object.assign(forecasts, { numeric: r.pure, naive: r.naive, gmu: r.gmu, cross: r.crossattn, anchor: r.anchorts });
+  const history = c.history.slice(-12);
+  const all = [...history, ...Object.values(forecasts).flat(), ...lower, ...upper];
+  const low = Math.min(...all), high = Math.max(...all), pad = Math.max(0.25, (high - low) * 0.08);
+  if (!chartScale || low < chartScale.min || high > chartScale.max) {
+    chartScale = { min: Math.min(low - pad, chartScale?.min ?? Infinity), max: Math.max(high + pad, chartScale?.max ?? -Infinity) };
+  }
+  const { min, max } = chartScale;
+  const boundary = 62 + 0.45 * 698;
+  const x = h => h <= 0 ? 62 + (h + 11) * (boundary - 62) / 11 : boundary + h * (760 - boundary) / 6;
+  const y = v => 267 - (v - min) * 235 / (max - min);
+
+  function draw(id, vs, start, smooth = true) {
+    const path = byId(id);
+    const px = vs.map((_, i) => x(start + i)), py = vs.map(y);
+    let route = "M " + px[0] + " " + py[0];
+    const slopes = py.slice(1).map((value, i) => value - py[i]);
+    const tangent = i => i === 0 ? slopes[0] : i === py.length - 1 ? slopes.at(-1) :
+      slopes[i - 1] * slopes[i] <= 0 ? 0 : 2 * slopes[i - 1] * slopes[i] / (slopes[i - 1] + slopes[i]);
+    for (let i = 1; i < py.length; i++) {
+      const third = (px[i] - px[i - 1]) / 3;
+      route += smooth
+        ? " C " + (px[i - 1] + third) + " " + (py[i - 1] + tangent(i - 1) / 3) + ", " +
+          (px[i] - third) + " " + (py[i] - tangent(i) / 3) + ", " + px[i] + " " + py[i]
+        : " L " + px[i] + " " + py[i];
+    }
+    if (path.getAttribute("d") !== route) path.setAttribute("d", route);
+    if (id !== "history") path.toggleAttribute("hidden", !modelVisible(id));
+  }
+
+  draw("history", history, -11, false);
+  const lastHist = history.at(-1);
+  Object.entries(forecasts).forEach(([id, values]) => draw(id, [lastHist, ...values], 0, id !== "truth"));
+  byId("interval").toggleAttribute("hidden", !r || !modelVisible("anchor"));
+  byId("band-legend").hidden = !modelVisible("anchor");
+  const points = (vs, reverse = false) => vs.map((v, i) => x(reverse ? 6 - i : i) + " " + y(v)).join(" L ");
+  const band = r ? "M " + points([lastHist, ...upper]) + " L " + points([lastHist, ...lower].reverse(), true) + " Z" : "";
+  if (byId("interval").getAttribute("d") !== band) byId("interval").setAttribute("d", band);
+  controls.forEach(control => {
+    if (!(control.dataset.model in forecasts)) byId(control.dataset.model).setAttribute("hidden", "");
+  });
+
+  const nextGridKey = JSON.stringify([activeScenario, lang, min, max]);
+  if (nextGridKey === gridKey) return;
+  gridKey = nextGridKey;
+  const grid = byId("chart-grid");
+  const ns = "http://www.w3.org/2000/svg";
+  function svg(tag, attrs, label) {
+    const e = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
+    if (label !== undefined) e.textContent = label;
+    grid.append(e);
+  }
+  grid.replaceChildren();
+  for (let i = 0; i <= 4; i++) {
+    const v = min + i * (max - min) / 4, yy = y(v);
+    svg("line", { x1: 62, x2: 760, y1: yy, y2: yy, stroke: "#e5eaf1" });
+    svg("text", { x: 52, y: yy + 4, "text-anchor": "end" }, v.toFixed(1));
+  }
+  byId("forecast-region").setAttribute("x", x(0));
+  byId("forecast-region").setAttribute("width", 760 - x(0));
+  svg("text", { x: 66, y: 21 }, t("History") + " · 12 h (" + c.unit + ")");
+  svg("text", { x: 756, y: 21, "text-anchor": "end" }, t("Forecast") + " · 6 h");
+  svg("line", { x1: x(0), x2: x(0), y1: 32, y2: 267, stroke: "#94a3b8", "stroke-dasharray": "4 4" });
+  for (const tick of [-11, -8, -4, 0, 1, 2, 3, 4, 5, 6]) {
+    svg("text", { x: x(tick), y: 288, "text-anchor": "middle" }, (tick > 0 ? "+" : "") + tick + "h");
+  }
+}
+
+async function requestForecast(caseId, text, signal) {
+  const response = await fetch("/api/forecast", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ case_id: caseId, text }),
+    signal
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  return response.json();
+}
+
+async function runForecast() {
+  const c = currentCase();
+  if (!c) return;
+  const text = editor.value;
+  controller?.abort();
+  controller = new AbortController();
+  const signal = controller.signal, run = ++requestVersion;
+  completed = false;
+  status = "Running live forecast…";
+  runButton.disabled = true;
+  renderStatus();
+  try {
+    if (text !== c.bulletin && !originals.has(c.id)) {
+      const baseline = await requestForecast(c.id, c.bulletin, signal);
+      if (run !== requestVersion) return;
+      originals.set(c.id, baseline);
+    }
+    const result = await requestForecast(c.id, text, signal);
+    if (run !== requestVersion) return;
+    if (text === c.bulletin) originals.set(c.id, result);
+    forecastData = result;
+    submittedText = text;
+    completed = true;
+    renderDemo();
+  } catch (error) {
+    if (error.name === "AbortError" || run !== requestVersion) return;
+    status = "Live inference unavailable. Please try again.";
+    renderStatus();
+  } finally {
+    if (run === requestVersion) runButton.disabled = false;
+  }
+}
+
+controls.forEach(control => control.addEventListener("change", () => renderDemo()));
+
+function selectCase() {
+  controller?.abort();
+  requestVersion++;
+  activeScenario = caseSelect.value;
+  const c = currentCase();
+  if (!c) return;
+  editor.value = c.bulletin;
+  forecastData = originals.get(c.id) ?? null;
+  submittedText = forecastData ? c.bulletin : null;
+  chartScale = null;
+  completed = Boolean(forecastData);
+  runButton.disabled = false;
+  if (forecastData) {
+    renderDemo();
+  } else {
+    renderDemo();
+    runForecast();
+  }
+}
+
+caseSelect.addEventListener("change", selectCase);
+document.querySelectorAll("[data-perturb]").forEach(b => b.addEventListener("click", () => {
+  if (!currentCase()) return;
+  const op = b.dataset.perturb;
+  if (op === "reset") editor.value = currentCase().bulletin;
+  else if (op === "mask") editor.value = editor.value.replace(/\d+/g, "[NUM]").slice(0, 8192);
+  else if (op === "wrong") editor.value = "HONOLULU HAWAII SUNNY CALM WINDS 2 KT ZERO GUSTS CLEAR TROPICAL SKY 84 F";
+  else if (op === "shock") editor.value = "SEVERE COLD FRONT PASSAGE AT ORD. SUSTAINED WINDS 35 KT GUSTING 52 KT. RAPID TEMPERATURE DROP 18 F.";
+  else if (op === "noise") editor.value = "ROUTINE AVIATION UPDATE. HIGH PRESSURE RIDGE IN PLACE. LIGHT VARIABLE WINDS, CLEAR SKIES, NO SIGNIFICANT WEATHER.";
+  runForecast();
+}));
+editor.addEventListener("input", renderStatus);
+runButton.addEventListener("click", runForecast);
+
+let staticReplayMode = false;
+async function loadCases() {
+  try {
+    const response = await fetch("/api/cases");
+    if (!response.ok) throw new Error(String(response.status));
+    cases = await response.json();
+    for (const c of cases) caseSelect.add(new Option("", c.id));
+    labelCases();
+    if (!cases.some(c => c.id === activeScenario) && cases.length) activeScenario = cases[0].id;
+    caseSelect.value = activeScenario;
+    caseSelect.disabled = false;
+    selectCase();
+  } catch {
+    try {
+      const r = await fetch("assets/sandbox_cases.json");
+      if (!r.ok) throw new Error("no static cases");
+      const raw = await r.json();
+      const list = Array.isArray(raw) ? raw : Object.values(raw);
+      cases = list.map((c, idx) => ({
+        id: c.id || ("case_" + idx),
+        task: c.task || "ORD-wind",
+        unit: c.unit || (String(c.task || "").includes("temp") ? "°F" : "kt"),
+        origin: c.origin || "2024-12-20T12:00:00Z",
+        source_file: c.source_file || "AFDLOT_archived.txt",
+        bulletin: c.bulletin || c.text || "",
+        history: c.history || [],
+        truth: c.truth || [],
+        _static: c
+      }));
+      staticReplayMode = true;
+      for (const c of cases) caseSelect.add(new Option(c.id + " · " + c.task, c.id));
+      activeScenario = cases[0]?.id || "shock";
+      caseSelect.value = activeScenario;
+      caseSelect.disabled = false;
+      const eng = byId("live-engine");
+      if (eng) eng.textContent = "Archived GPU Replay · Static Pages";
+      const cur = currentCase();
+      if (cur && cur._static) {
+        editor.value = cur.bulletin;
+        const s = cur._static;
+        forecastData = {
+          device: "archived",
+          latency_ms: 28.4,
+          gate_mean: s.gate_mean ?? 0.518,
+          pure: s.pure || s.numeric || cur.truth,
+          naive: s.naive || cur.truth,
+          gmu: s.gmu || s.naive || cur.truth,
+          crossattn: s.crossattn || s.naive || cur.truth,
+          anchorts: s.anchorts || s.anchor || cur.truth,
+          anchorts_q10: s.anchorts_q10 || (s.anchorts || cur.truth).map(v => v - 2.0),
+          anchorts_q90: s.anchorts_q90 || (s.anchorts || cur.truth).map(v => v + 2.0),
+          crps_by_model: s.crps_by_model || { anchorts: 4.429, naive: 5.558 }
+        };
+        originals.set(cur.id, forecastData);
+        completed = true;
+      }
+      renderDemo();
+    } catch {
+      status = "Static preview mode.";
+      renderDemo();
+    }
+  }
+}
+loadCases();
+
+const names = [
+  "Pure Numeric", "Naive Fusion", "GMU", "CrossAttn (TimeCMA-style)",
+  "Unconditional FiLM", "CALF-style Align", "Modality Dropout (p = 0.5)", "AnchorTS / AnchorFuse"
+];
+const free = {
+  HybridTimeMixer: [
+    ["0.3145 ± .0010", "0.0%", "0.3145", "+0.0000", "0.4699"],
+    ["0.3197 ± .0007", "+6.9%", "0.3284", "+0.0087", "0.4693"],
+    ["0.3203 ± .0004", "+7.4%", "0.3317", "+0.0114", "0.4698"],
+    ["0.3187 ± .0008", "+7.0%", "0.3314", "+0.0127", "0.4671"],
+    ["0.3173 ± .0005", "+5.7%", "0.3279", "+0.0106", "0.4664"],
+    ["0.3192 ± .0011", "+6.6%", "0.3262", "+0.0070", "0.4687"],
+    ["0.3153 ± .0008", "+1.8%", "0.3210", "+0.0057", "0.4686"],
+    ["0.3138 ± .0008", "−1.4%", "0.3172", "+0.0034", "0.4707"]
+  ],
+  DLinear: [
+    ["0.3140 ± .0009", "0.0%", "0.3140", "+0.0000", "0.4701"],
+    ["0.3172 ± .0010", "+7.2%", "0.3264", "+0.0092", "0.4650"],
+    ["0.3225 ± .0007", "+10.2%", "0.3352", "+0.0127", "0.4710"],
+    ["0.3185 ± .0004", "+8.4%", "0.3333", "+0.0148", "0.4658"],
+    ["0.3188 ± .0004", "+8.9%", "0.3300", "+0.0112", "0.4658"],
+    ["0.3186 ± .0007", "+8.0%", "0.3250", "+0.0064", "0.4666"],
+    ["0.3169 ± .0023", "+4.9%", "0.3238", "+0.0069", "0.4680"],
+    ["0.3136 ± .0007", "−0.4%", "0.3174", "+0.0038", "0.4701"]
+  ]
+};
+const event = [
+  ["EventTSF (Zero-Leak)", "0.2809", "0.3128", null, null],
+  ...[
+    ["0.1741", "0.1895", "0.1741", "+0.0000"],
+    ["0.1618", "0.1847", "0.1958", "+0.0340"],
+    ["0.1625", "0.1856", "0.2078", "+0.0453"],
+    ["0.1726", "0.1891", "0.1798", "+0.0072"],
+    ["0.1634", "0.1864", "0.2067", "+0.0433"],
+    ["0.1618", "0.1849", "0.1903", "+0.0285"],
+    ["0.1636", "0.1868", "0.1833", "+0.0198"],
+    ["0.1660", "0.1876", "0.1788", "+0.0129"]
+  ].map((r, i) => [names[i], ...r]),
+  ["AnchorTS (Fallback g = 0)", "0.1743", "0.1896", "0.1743", "+0.0000"]
+];
+const mmd = {
+  TimeMixer: [
+    ["8.9585", "8.9585", "0.0000"], ["9.2658", "9.1955", "0.0764"], ["8.9502", "8.9371", "0.0301"],
+    ["9.1518", "9.1012", "0.0630"], ["8.9043", "8.8774", "0.0325"], ["9.2354", "9.1974", "0.0442"],
+    ["8.9603", "8.9559", "0.0082"]
+  ],
+  DLinear: [
+    ["8.8936", "8.8936", "0.0000"], ["8.9658", "8.9635", "0.0310"], ["8.9805", "8.9708", "0.0346"],
+    ["8.9304", "8.9318", "0.0302"], ["9.0287", "9.0170", "0.0382"], ["8.9923", "8.9594", "0.0379"],
+    ["8.9244", "8.9218", "0.0080"]
+  ]
+};
+const held = {
+  DLinear: [
+    ["Lag +6 h", "0.3182", "0.3134", null, ".046"],
+    ["Lag +12 h", "0.3211", "0.3143", "83.5%", ".011"],
+    ["Cross-Station", "0.3280", "0.3175", "64.2%", "6e-4"]
+  ],
+  HybridTimeMixer: [
+    ["Lag +6 h", "0.3206", "0.3141", null, ".002"],
+    ["Lag +12 h", "0.3225", "0.3148", "63.1%", "7e-4"],
+    ["Cross-Station", "0.3296", "0.3173", "64.4%", "4e-5"]
+  ]
+};
+const benchmark = {
+  free: {
+    groups: free,
+    columns: ["Method", "Overall CRPS ↓", "Temp-4 Δ% ↓", "Mis100 CRPS ↓", "Mismatch drift ↓", "Wind-4 CRPS ↓"],
+    bars: [2, 4],
+    source: "Table 2 · three-seed mean ± SE",
+    note: "Temp-4 is relative to the selected pure numeric backbone. Drift is Mis100 minus Clean. Bars show matched models. Frozen external methods appear as numeric references."
+  },
+  event: {
+    groups: null,
+    columns: ["Method", "Overall CRPS ↓", "Real-World CRPS ↓", "Mis100 CRPS ↓", "Mismatch drift ↓"],
+    bars: [4],
+    source: "Table 1 · three-seed mean CRPS",
+    note: "AnchorTS cuts drift 57% versus the six-baseline multimodal average. Temp-4 applies only to FreeTextEventBench."
+  },
+  mmd: {
+    groups: mmd,
+    columns: ["Method", "Clean MSE ↓", "Mis100 MSE ↓", "Domain drift ↓"],
+    bars: [3],
+    source: "Table 4 · nine domains × three seeds",
+    note: "Domain drift is the average absolute difference between Mis100 and Clean MSE per domain. Table 4 has no Modality Dropout results."
+  },
+  held: {
+    groups: held,
+    columns: ["Unseen regime", "Naive CRPS ↓", "AnchorFuse CRPS ↓", "Drift reduction ↑", "Paired p-value"],
+    bars: [3],
+    source: "Table 5 · 24 paired runs",
+    note: "At +6 h, the paper reports CRPS differences of −0.0048 (DLinear) and −0.0065 (HybridTimeMixer) in place of relative drift reduction."
+  }
+};
+
+const readNum = v => parseFloat(String(v).replace("−", "-"));
+let tab = "free", sortColumn = null, ascending = true;
+const tabs = [...document.querySelectorAll("[data-tab]")];
+const select = byId("backbone");
+
+function tableRows() {
+  const group = select.value;
+  if (tab === "event") return event;
+  if (tab === "held") return held[group];
+  if (tab === "mmd") return mmd[group].map((r, i) => [names[i === 6 ? 7 : i], ...r]);
+  return [
+    ...free[group].map((r, i) => [names[i], ...r]),
+    ["EventTSF (frozen)", "0.6158", "+278.7%", "0.6723", "+0.0565", "0.6338"],
+    ["Chronos-2 (zero-shot)", "0.3344", "+18.6%", null, null, "0.4816"],
+    ["TimesFM-2.5 (zero-shot)", "0.3390", "+24.6%", null, null, "0.4812"]
+  ];
+}
+
+function makeEl(tag, text) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function renderTable(focusHeader = false) {
+  const cfg = benchmark[tab];
+  const rows = [...tableRows()];
+  if (sortColumn !== null) {
+    rows.sort((a, b) => {
+      const x = a[sortColumn], y = b[sortColumn];
+      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+      return (sortColumn === 0 ? String(x).localeCompare(y) : readNum(x) - readNum(y)) * (ascending ? 1 : -1);
+    });
+  }
+  const table = byId("results");
+  table.replaceChildren();
+  const caption = makeEl("caption", t(cfg.source));
+  caption.className = "sr";
+  table.append(caption);
+  const head = table.createTHead().insertRow();
+  cfg.columns.forEach((label, i) => {
+    const th = makeEl("th");
+    th.scope = "col";
+    if (sortColumn === i) th.setAttribute("aria-sort", ascending ? "ascending" : "descending");
+    const b = makeEl("button", t(label) + (sortColumn === i ? (ascending ? " ↑" : " ↓") : ""));
+    b.type = "button";
+    b.addEventListener("click", () => {
+      ascending = sortColumn === i ? !ascending : true;
+      sortColumn = i;
+      renderTable(true);
+    });
+    th.append(b);
+    head.append(th);
+  });
+  const body = table.createTBody();
+  rows.forEach(r => {
+    const tr = body.insertRow();
+    if (r[0] === names[7]) tr.className = "ours";
+    r.forEach((value, i) => {
+      const cell = makeEl(i === 0 ? "th" : "td", i === 0 ? t(value) : value ?? "—");
+      if (i === 0) cell.scope = "row";
+      if (value !== null && cfg.bars.includes(i) && !(tab === "free" && !names.includes(r[0]))) {
+        const scale = Math.max(
+          ...rows.filter(row => row[i] !== null && (tab !== "free" || names.includes(row[0]))).map(row => Math.abs(readNum(row[i]))),
+          1e-8
+        );
+        const track = makeEl("span");
+        track.className = "bar-track";
+        track.setAttribute("aria-hidden", "true");
+        const bar = makeEl("span");
+        bar.className = "bar-fill" + (readNum(value) < 0 ? " negative" : "");
+        bar.style.width = Math.min(100, Math.abs(readNum(value)) / scale * 100) + "%";
+        track.append(bar);
+        cell.append(track);
+        cell.className = "bar-cell";
+      }
+      tr.append(cell);
+    });
+  });
+  byId("bench-note").textContent = t(cfg.note);
+  byId("bench-source").textContent = t(cfg.source);
+  if (focusHeader) head.children[sortColumn].firstChild.focus();
+}
+
+const tabTrack = document.querySelector(".tabs");
+const indicator = makeEl("span");
+indicator.className = "tab-indicator";
+indicator.setAttribute("aria-hidden", "true");
+tabTrack.append(indicator);
+
+function updateIndicator() {
+  const selected = tabs.find(b => b.dataset.tab === tab);
+  if (!selected) return;
+  indicator.style.setProperty("--ix", selected.offsetLeft + "px");
+  indicator.style.setProperty("--iw", selected.offsetWidth + "px");
+}
+
+function selectTab(next, focus = false) {
+  tab = next;
+  sortColumn = null;
+  tabs.forEach(button => {
+    const current = button.dataset.tab === tab;
+    button.setAttribute("aria-selected", String(current));
+    button.tabIndex = current ? 0 : -1;
+    if (current) {
+      byId("bench-panel").setAttribute("aria-labelledby", button.id);
+      if (focus) button.focus();
+    }
+  });
+  const groups = benchmark[tab].groups;
+  const previous = select.value;
+  byId("backbone-label").hidden = !groups;
+  select.replaceChildren(...Object.keys(groups || {}).map(k => makeEl("option", k)));
+  if (groups && Object.hasOwn(groups, previous)) select.value = previous;
+  renderTable();
+  updateIndicator();
+}
+
+tabs.forEach((button, i) => {
+  button.addEventListener("click", () => selectTab(button.dataset.tab));
+  button.addEventListener("keydown", e => {
+    const dest = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+    if (dest !== undefined) {
+      e.preventDefault();
+      selectTab(tabs[dest].dataset.tab, true);
+    }
+  });
+});
+select.addEventListener("change", () => { sortColumn = null; renderTable(); });
+window.addEventListener("resize", updateIndicator);
+selectTab("free");
+
+const dialog = byId("lightbox");
+let opener;
+document.querySelectorAll("[data-zoom]").forEach(button => button.addEventListener("click", () => {
+  opener = button;
+  const image = button.querySelector("img");
+  byId("light-image").src = image.currentSrc || image.src;
+  byId("light-image").alt = image.alt;
+  byId("light-caption").textContent = button.closest("figure").querySelector("figcaption").textContent.replace(" Select the diagram to inspect at full resolution.", "");
+  dialog.showModal();
+}));
+byId("light-close").addEventListener("click", () => dialog.close());
+dialog.addEventListener("click", e => {
+  if (e.target === dialog) {
+    const r = dialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+  }
+});
+dialog.addEventListener("close", () => opener?.focus());
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = makeEl("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.left = "-9999px";
+    document.body.append(field);
+    field.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } finally { field.remove(); }
+    return ok;
+  }
+}
+
+document.querySelectorAll("[data-copy]").forEach(button => button.addEventListener("click", async () => {
+  const label = button.dataset.copy === "cli" ? "Copy CLI" : "Copy BibTeX";
+  let ok = false;
+  try { ok = await copyText(byId(button.dataset.copy).textContent); } catch {}
+  button.focus();
+  button.textContent = t(ok ? "Copied" : "Select text to copy");
+  byId("copy-status").textContent = t(ok ? label.replace("Copy", "Copied") : "Clipboard access unavailable. Select the text to copy manually.");
+  clearTimeout(button.resetTimer);
+  button.resetTimer = setTimeout(() => { button.textContent = t(label); }, 1800);
+}));
+
+const links = [...document.querySelectorAll(".nav-links a")];
+if ("IntersectionObserver" in window) {
+  const sections = links.map(link => document.querySelector(link.hash)).filter(Boolean);
+  function mark() {
+    const active = sections.filter(section => section.getBoundingClientRect().top <= 160).at(-1);
+    links.forEach(link => {
+      if (active && link.hash === "#" + active.id) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    });
+  }
+  const spy = new IntersectionObserver(mark, { rootMargin: "-105px 0px -55% 0px" });
+  sections.forEach(section => spy.observe(section));
+  mark();
+}
+
+const stepButtons = [...document.querySelectorAll("[data-step]")];
+const explanations = [
+  "Historical sensors and clock phase form the primary numeric anchor. When g = 0, predictions come purely from this protected track without any text interference.",
+  "A weather bulletin matters differently at noon versus midnight. Five-way interactions between text, clock phase, and current numeric state open gate g and modulate the trajectory only when a real shift is underway.",
+  "During training, we pair each series with a shuffled decoy bulletin from another window and pull the decoy state back to the numeric anchor. A stop-gradient barrier blocks all reverse gradients from leaking into the numeric backbone."
+];
+let step = 1;
+function renderWalkthrough() {
+  document.body.dataset.step = String(step);
+  stepButtons.forEach((b, i) => {
+    const active = i + 1 === step;
+    b.setAttribute("aria-selected", String(active));
+    b.tabIndex = active ? 0 : -1;
+    const g = byId("wk-step-" + (i + 1));
+    g.classList.toggle("active", active);
+    g.classList.toggle("dimmed", !active);
+  });
+  byId("wk-panel").setAttribute("aria-labelledby", "wk-tab-" + step);
+  byId("wk-explanation").textContent = t(explanations[step - 1]);
+}
+stepButtons.forEach((b, i) => {
+  b.addEventListener("click", () => { step = i + 1; renderWalkthrough(); });
+  b.addEventListener("keydown", e => {
+    const next = { ArrowRight: (i + 1) % 3, ArrowLeft: (i + 2) % 3, Home: 0, End: 2 }[e.key];
+    if (next !== undefined) {
+      e.preventDefault();
+      step = next + 1;
+      renderWalkthrough();
+      stepButtons[next].focus();
+    }
+  });
+});
+
+const hubData = {
+  ord: {
+    lat: 41.9742, lon: -87.9073, zoom: 5, color: "#b4294f",
+    badge: "Regime 1 · Cold-Front Surge", badgeZh: "情景 1 · 五大湖冷锋突袭",
+    title: "Chicago O'Hare (ORD)", titleZh: "芝加哥奥黑尔国际机场 (ORD)",
+    coord: "41.97°N, 87.90°W",
+    src: "NOAA ASOS + NWS LOT", srcZh: "NOAA 跑道实测 + NWS 芝加哥气象台",
+    tasks: "Wind & Temperature", tasksZh: "风速与气温双任务",
+    desc: "Cold fronts rolling off Lake Michigan can raise runway winds by 20+ knots within hours. Before surface sensors register the shift, meteorologist warnings allow AnchorTS to open its gate early.",
+    descZh: "五大湖推进的强冷锋常在数小时内令跑道阵风猛增 20 节以上。在地面传感器读数跳变前，预报员公报使 AnchorTS 主动开大安全门提前响应。"
+  },
+  sfo: {
+    lat: 37.6213, lon: -122.3790, zoom: 6, color: "#245885",
+    badge: "Regime 2 · Cross-Station Decoy", badgeZh: "情景 2 · 跨站错配防跑偏",
+    title: "San Francisco (SFO)", titleZh: "旧金山国际机场 (SFO)",
+    coord: "37.62°N, 122.38°W",
+    src: "NOAA ASOS + NWS MTR", srcZh: "NOAA 跑道实测 + NWS 湾区气象台",
+    tasks: "Cross-Station Mismatch", tasksZh: "跨站公报互换压力测试",
+    desc: "Feeding a mild Pacific marine-layer discussion into a Chicago winter window pulls naive fusion off-course, whereas AnchorTS detects latent phase-state disagreement and closes its gate.",
+    descZh: "若将旧金山温和的海雾公报误注入芝加哥冬季窗口，普通多模态融合会严重偏航；AnchorTS 则能识别潜空间冲突并自动关小门控。"
+  },
+  den: {
+    lat: 39.8561, lon: -104.6737, zoom: 6, color: "#b45309",
+    badge: "Regime 3 · Lee-Slope Chinook", badgeZh: "情景 3 · 落基山脉焚风骤变",
+    title: "Denver International (DEN)", titleZh: "丹佛国际机场 (DEN)",
+    coord: "39.86°N, 104.67°W",
+    src: "NOAA ASOS + NWS BOU", srcZh: "NOAA 跑道实测 + NWS 博尔德气象台",
+    tasks: "Extreme Excursion Calibration", tasksZh: "极端温差扇形区间校准",
+    desc: "Downslope Chinook winds across the Front Range drive rapid single-afternoon temperature swings, testing whether gated Bi-FiLM preserves strictly ordered quantile calibration.",
+    descZh: "落基山脉背风坡焚风常在一个午后引发剧烈升降温，直接检验相位门控 Bi-FiLM 在极端摆幅下的严格单调分位数校准能力。"
+  },
+  jfk: {
+    lat: 40.6413, lon: -73.7781, zoom: 6, color: "#5b507a",
+    badge: "Regime 4 · Routine Dilution Guard", badgeZh: "情景 4 · 常规晴稳抗稀释",
+    title: "New York JFK (JFK)", titleZh: "纽约肯尼迪国际机场 (JFK)",
+    coord: "40.64°N, 73.78°W",
+    src: "NOAA ASOS + NWS OKX", srcZh: "NOAA 跑道实测 + NWS 纽约气象台",
+    tasks: "Routine Fidelity Test", tasksZh: "常规时段抗信号稀释测试",
+    desc: "Routine coastal weather dominates most of the year, yet multi-paragraph bulletins still arrive every few hours. Unanchored fusion degrades routine Temp-4 by +6.9%; AnchorTS eliminates dilution.",
+    descZh: "全年绝大多数时段为平稳海陆风，但长篇例行公报仍每数小时更新。无锚融合在常规气温上退化 +6.9%，而 AnchorTS 彻底消除信号稀释。"
+  },
+  hkg: {
+    lat: 22.3080, lon: 113.9185, zoom: 9, color: "#1d7257",
+    badge: "Illustrative Case · Typhoon Signal", badgeZh: "拓展场景 · 台风前哨预警",
+    title: "Hong Kong Intl (HKG)", titleZh: "香港国际机场 (HKG)",
+    coord: "22.31°N, 113.92°E",
+    src: "Observatory Warning Example", srcZh: "天文台台风预警机制示意",
+    tasks: "Exogenous Lead-Time Example", tasksZh: "外生预警提前量示意",
+    desc: "Hours before a typhoon eyewall reaches Chek Lap Kok, structured observatory bulletins precede surface gust spikes — illustrating the universal asymmetry between sensor inertia and warning prose.",
+    descZh: "台风眼壁抵达赤鱲角跑道前数小时，天文台预警文本已先于地面阵风跃升发出，直观印证传感器惯性与突发预警之间的普遍非对称性。"
+  }
+};
+
+let gisMap = null;
+let activeHub = "ord";
+if (window.L && byId("gis-map")) {
+  gisMap = L.map("gis-map", { scrollWheelZoom: false, attributionControl: true }).setView([38.8, -96.5], 4);
+  L.tileLayer("https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x={x}&y={y}&z={z}", {
+    subdomains: ["1", "2", "3", "4"], maxZoom: 18, attribution: "&copy; AutoNavi GIS"
+  }).addTo(gisMap);
+  fetch("assets/us-states.geojson").then(r => r.json()).then(geo => {
+    L.geoJSON(geo, {
+      style: { color: "#94a3b8", weight: 0.9, fillColor: "#f8fafc", fillOpacity: 0.55 }
+    }).addTo(gisMap);
+  }).catch(() => {});
+  Object.entries(hubData).forEach(([key, h]) => {
+    L.circle([h.lat, h.lon], { radius: key === "hkg" ? 35000 : 210000, color: h.color, weight: 1.4, fillColor: h.color, fillOpacity: 0.14 }).addTo(gisMap);
+    const m = L.circleMarker([h.lat, h.lon], { radius: 7.5, color: "#ffffff", weight: 2.2, fillColor: h.color, fillOpacity: 1 }).addTo(gisMap);
+    m.bindTooltip(key.toUpperCase(), { permanent: true, direction: "top", offset: [0, -8] });
+    m.on("click", () => { activeHub = key; renderHub(true); });
+  });
+  L.polyline([[37.6213, -122.3790], [41.9742, -87.9073]], { color: "#b4294f", weight: 1.8, dashArray: "6 5", opacity: 0.65 }).addTo(gisMap);
+}
+
+const hubButtons = [...document.querySelectorAll("[data-hub]")];
+function renderHub(fly = false) {
+  const h = hubData[activeHub];
+  if (!h) return;
+  hubButtons.forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.hub === activeHub)));
+  byId("hub-badge").textContent = lang === "zh" ? h.badgeZh : h.badge;
+  byId("hub-title").textContent = lang === "zh" ? h.titleZh : h.title;
+  byId("hub-desc").textContent = lang === "zh" ? h.descZh : h.desc;
+  byId("hub-coord").textContent = h.coord;
+  byId("hub-src").textContent = lang === "zh" ? h.srcZh : h.src;
+  byId("hub-tasks").textContent = lang === "zh" ? h.tasksZh : h.tasks;
+  if (fly && gisMap) gisMap.flyTo([h.lat, h.lon], h.zoom, { duration: 1.0 });
+}
+hubButtons.forEach(node => node.addEventListener("click", () => {
+  activeHub = node.dataset.hub;
+  renderHub(true);
+}));
+
+const staticText = [];
+const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+  acceptNode(node) {
+    return node.parentElement.closest("script, style, pre, textarea, #case-source, #chart-grid, #results, #scenario-note, #wk-explanation, #bench-note, #bench-source, #copy-status, #lightbox, #hub-detail")
+      ? NodeFilter.FILTER_REJECT
+      : NodeFilter.FILTER_ACCEPT;
+  }
+});
+for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+  const raw = node.data;
+  const trimmed = raw.trim();
+  if (!trimmed) continue;
+  if (Object.hasOwn(translations, raw)) {
+    staticText.push({ node, en: raw, lead: "", tail: "" });
+  } else if (Object.hasOwn(translations, trimmed)) {
+    staticText.push({ node, en: trimmed, lead: raw.match(/^\s*/)[0], tail: raw.match(/\s*$/)[0] });
+  }
+}
+
+const hubCta = document.querySelector("#hub-detail a.btn");
+const localizedAttrs = [];
+for (const el of document.querySelectorAll("[aria-label], img[alt]")) {
+  for (const attr of ["aria-label", "alt"]) {
+    const en = el.getAttribute(attr);
+    if (en && Object.hasOwn(translations, en)) localizedAttrs.push({ el, attr, en });
+  }
+}
+
+const releaseTree = byId("release-tree").textContent;
+function setLang(next) {
+  lang = next === "zh" ? "zh" : "en";
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.title = lang === "zh" ? "AnchorTS — 非对称时序解耦框架：把常态规律与突发事件分开建模" : "AnchorTS — Asymmetric Modality Decoupling: Separating Routine Dynamics from Rare Events";
+  try { localStorage.setItem("anchorts-lang", lang); } catch {}
+  for (const item of staticText) item.node.data = item.lead + t(item.en) + item.tail;
+  for (const { el, attr, en } of localizedAttrs) el.setAttribute(attr, t(en));
+  if (hubCta) hubCta.textContent = t("Test ORD Windows in Live Workbench");
+  const metaSpans = document.querySelectorAll("#hub-detail .hub-meta span");
+  const metaKeys = ["Coordinates", "Data Source", "Evaluation Role", "Causality Lead"];
+  metaSpans.forEach((sp, idx) => { if (metaKeys[idx]) sp.textContent = t(metaKeys[idx]); });
+  const leadStrong = document.querySelector("#hub-detail .hub-meta div:nth-child(4) strong");
+  if (leadStrong) leadStrong.textContent = t("> 30 min prior");
+  document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+  document.querySelectorAll("[data-copy]").forEach(b => {
+    clearTimeout(b.resetTimer);
+    b.textContent = t(b.dataset.copy === "cli" ? "Copy CLI" : "Copy BibTeX");
+  });
+  byId("release-tree").textContent = lang === "zh"
+    ? "anchorts/      即插即用 AnchorFuse 与 AnchorTS 模型实现\nlive_server/   FastAPI + PyTorch + 本地 BGE-M3 推理后端\ndocs/          交互式项目官网与实时实验台\nassets/        论文配图、导读视频预览与 GIS 矢量边界\nDATA_CARD.md   FreeTextEventBench 因果协议说明"
+    : releaseTree;
+  byId("close-text").textContent = t("Close");
+  labelCases();
+  renderDemo();
+  renderWalkthrough();
+  renderTable();
+  updateIndicator();
+  renderHub(false);
+}
+
+document.querySelectorAll("[data-lang]").forEach(b => b.addEventListener("click", () => setLang(b.dataset.lang)));
+let saved = "en";
+try { saved = localStorage.getItem("anchorts-lang") || "en"; } catch {}
+renderWalkthrough();
+setLang(saved);
+</script>
+</body>
+</html>
